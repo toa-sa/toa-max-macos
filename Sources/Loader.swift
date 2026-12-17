@@ -21,12 +21,12 @@ struct TOALoader: View {
                 VStack(spacing: 1) {
                     Text(label)
                         .font(TOAFont.font(max(14, size * 0.10), .semibold))
-                        .foregroundStyle(onGreen ? ToaColor.brandIvory : ToaColor.textPrimary)
+                        .foregroundStyle(onGreen ? ToaColor.brandIvory : ToaCharcoal.textPrimary)
                     if let progress {
                         Text(verbatim: Self.arabicPercent(progress))
                             .font(TOAFont.font(max(12, size * 0.08), .semibold))
                             .monospacedDigit()
-                            .foregroundStyle((onGreen ? ToaColor.Gold.s200 : ToaColor.accentText).opacity(0.92))
+                            .foregroundStyle((onGreen ? ToaColor.Gold.s200 : ToaCharcoal.accentText).opacity(0.92))
                     }
                 }
                 .shadow(color: onGreen ? .clear : .black.opacity(0.35), radius: 5, y: 1)
@@ -168,7 +168,7 @@ struct TOALoaderMini: View {
             if let label {
                 Text(label)
                     .font(TOAFont.font(10.5))
-                    .foregroundStyle(ToaColor.textSecondary)
+                    .foregroundStyle(ToaCharcoal.textSecondary)
             }
         }
         .onAppear { start = Date() }

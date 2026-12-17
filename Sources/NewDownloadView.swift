@@ -110,7 +110,7 @@ struct QueueView: View {
                         .foregroundStyle(ToaColor.brandGoldInk)
                     Text(active.video.title)
                         .font(TOAFont.font(9.5))
-                        .foregroundStyle(ToaColor.textSecondary)
+                        .foregroundStyle(ToaCharcoal.textSecondary)
                         .lineLimit(1)
                         .frame(maxWidth: 170, alignment: .leading)
                     ProgressView(value: active.progress)
@@ -131,7 +131,7 @@ struct QueueView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(ToaColor.surface)
+        .background(ToaCharcoal.surface)
         .overlay(alignment: .bottom) {
             LinearGradient(colors: [.clear, ToaColor.brandGold.opacity(0.55), ToaColor.brandGold.opacity(0.55), .clear],
                            startPoint: .leading, endPoint: .trailing)
@@ -164,7 +164,7 @@ struct QueueView: View {
                 Section {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(ToaColor.warning)
+                            .foregroundStyle(ToaCharcoal.warning)
                         Text(error)
                             .font(.system(size: 11))
                             .textSelection(.enabled)
@@ -182,7 +182,7 @@ struct QueueView: View {
         }
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
-        .background(ToaColor.surface)
+        .background(ToaCharcoal.surface)
         .tint(ToaColor.brandGold)
         .focusEffectDisabled()
     }
@@ -208,16 +208,16 @@ struct QueueView: View {
                 .font(.system(size: 9, weight: .medium))
                 .padding(.horizontal, 5)
                 .frame(height: 16)
-                .background(ToaColor.surface, in: .rect(cornerRadius: 4))
-                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(ToaColor.border, lineWidth: 0.8) }
+                .background(ToaCharcoal.surface, in: .rect(cornerRadius: 4))
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(ToaCharcoal.border, lineWidth: 0.8) }
             Text("الصق من أي مكان")
             Divider().frame(height: 12)
             Text("⌘K")
                 .font(.system(size: 9, weight: .medium))
                 .padding(.horizontal, 5)
                 .frame(height: 16)
-                .background(ToaColor.surface, in: .rect(cornerRadius: 4))
-                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(ToaColor.border, lineWidth: 0.8) }
+                .background(ToaCharcoal.surface, in: .rect(cornerRadius: 4))
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(ToaCharcoal.border, lineWidth: 0.8) }
             Text("لوحة الأوامر")
             Spacer()
             Text("الحفظ في مجلد الأفلام")
@@ -308,7 +308,7 @@ struct QueueRow: View {
                 if let onDelete {
                     Button { onDelete(job) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(ToaColor.error)
+                        .foregroundStyle(ToaCharcoal.error)
                         .help("حذف")
                 }
             }
@@ -375,7 +375,7 @@ struct Thumbnail: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(ToaColor.textPrimary.opacity(0.06))
+            Rectangle().fill(ToaCharcoal.textPrimary.opacity(0.06))
             if let image {
                 Image(nsImage: image)
                     .resizable()
@@ -383,7 +383,7 @@ struct Thumbnail: View {
             } else {
                 Image(systemName: fallbackIcon)
                     .font(.system(size: 11, weight: .light))
-                    .foregroundStyle(ToaColor.textSecondary.opacity(0.55))
+                    .foregroundStyle(ToaCharcoal.textSecondary.opacity(0.55))
             }
         }
         .clipped()
@@ -424,7 +424,7 @@ struct PlatformBadge: View {
     private var color: Color {
         switch platform {
         case .youtube: Color(red: 0.80, green: 0.16, blue: 0.14)
-        case .x: ToaColor.textPrimary
+        case .x: ToaCharcoal.textPrimary
         case .facebook: Color(red: 0.09, green: 0.36, blue: 0.75)
         case .instagram: Color(red: 0.60, green: 0.24, blue: 0.55)
         }
@@ -456,10 +456,10 @@ struct StateBadge: View {
     }
     private var color: Color {
         switch state {
-        case .finished: ToaColor.success
-        case .failed: ToaColor.error
-        case .cancelled: ToaColor.textSecondary
-        default: ToaColor.accentText
+        case .finished: ToaCharcoal.success
+        case .failed: ToaCharcoal.error
+        case .cancelled: ToaCharcoal.textSecondary
+        default: ToaCharcoal.accentText
         }
     }
 }
@@ -476,8 +476,8 @@ struct RowButtonStyle: ButtonStyle {
             .font(.system(size: 10, weight: .medium))
             .padding(.horizontal, 8)
             .frame(height: 22)
-            .foregroundStyle(accent ? ToaColor.brandGoldInk : ToaColor.textPrimary)
-            .background(ToaColor.surface.opacity(configuration.isPressed ? 0.5 : 0.8), in: .rect(cornerRadius: 5))
-            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(ToaColor.border, lineWidth: 1) }
+            .foregroundStyle(accent ? ToaColor.brandGoldInk : ToaCharcoal.textPrimary)
+            .background(ToaCharcoal.surface.opacity(configuration.isPressed ? 0.5 : 0.8), in: .rect(cornerRadius: 5))
+            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(ToaCharcoal.border, lineWidth: 1) }
     }
 }

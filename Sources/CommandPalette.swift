@@ -61,7 +61,7 @@ struct CommandPaletteView: View {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(ToaColor.accentText)
+                    .foregroundStyle(ToaCharcoal.accentText)
                 TextField("اكتب أمرًا أو رابطًا…", text: $query)
                     .textFieldStyle(.plain)
                     .font(TOAFont.font(14))
@@ -69,10 +69,10 @@ struct CommandPaletteView: View {
                     .onSubmit(runFirst)
                 Text("esc")
                     .font(TOAFont.latin(8.5))
-                    .foregroundStyle(ToaColor.textSecondary)
+                    .foregroundStyle(ToaCharcoal.textSecondary)
                     .padding(.horizontal, 5)
                     .frame(height: 17)
-                    .background(ToaColor.textPrimary.opacity(0.05), in: .rect(cornerRadius: 4))
+                    .background(ToaCharcoal.textPrimary.opacity(0.05), in: .rect(cornerRadius: 4))
             }
             .padding(.horizontal, 14)
             .frame(height: 50)
@@ -83,7 +83,7 @@ struct CommandPaletteView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("الإجراءات")
                         .font(TOAFont.font(9, .bold))
-                        .foregroundStyle(ToaColor.textSecondary)
+                        .foregroundStyle(ToaCharcoal.textSecondary)
                         .padding(.horizontal, 14)
                         .padding(.top, 8)
                         .padding(.bottom, 4)
@@ -98,7 +98,7 @@ struct CommandPaletteView: View {
                     if filtered.isEmpty {
                         Text("لا يوجد أمر بهذا الاسم.")
                             .font(TOAFont.font(11))
-                            .foregroundStyle(ToaColor.textSecondary)
+                            .foregroundStyle(ToaCharcoal.textSecondary)
                             .padding(14)
                     }
                 }
@@ -107,7 +107,7 @@ struct CommandPaletteView: View {
         }
         .frame(width: 540)
         .frame(maxHeight: 420)
-        .background(ToaColor.surface)
+        .background(ToaCharcoal.surface)
         .onAppear { focused = true }
         .onExitCommand { dismiss() }
     }
@@ -137,19 +137,19 @@ private struct PaletteRow: View {
                 if let subtitle = action.subtitle {
                     Text(subtitle)
                         .font(TOAFont.font(9.5))
-                        .foregroundStyle(selected ? ToaColor.brandIvory.opacity(0.65) : ToaColor.textSecondary)
+                        .foregroundStyle(selected ? ToaColor.brandIvory.opacity(0.65) : ToaCharcoal.textSecondary)
                 }
                 Spacer()
                 if let shortcut = action.shortcut {
                     Text(shortcut)
                         .font(TOAFont.latin(8.5))
-                        .foregroundStyle(selected ? ToaColor.brandIvory.opacity(0.8) : ToaColor.textSecondary)
+                        .foregroundStyle(selected ? ToaColor.brandIvory.opacity(0.8) : ToaCharcoal.textSecondary)
                         .padding(.horizontal, 5)
                         .frame(height: 16)
-                        .background(selected ? ToaColor.brandIvory.opacity(0.12) : ToaColor.textPrimary.opacity(0.04), in: .rect(cornerRadius: 4))
+                        .background(selected ? ToaColor.brandIvory.opacity(0.12) : ToaCharcoal.textPrimary.opacity(0.04), in: .rect(cornerRadius: 4))
                 }
             }
-            .foregroundStyle(selected ? ToaColor.Gold.s200 : ToaColor.textPrimary)
+            .foregroundStyle(selected ? ToaColor.Gold.s200 : ToaCharcoal.textPrimary)
             .padding(.horizontal, 10)
             .frame(height: 34)
             .background(selected || hover ? (selected ? ToaColor.brandUiGreen : ToaColor.brandUiGreen.opacity(0.06)) : .clear,

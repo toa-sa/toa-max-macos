@@ -20,6 +20,7 @@ struct TOAMaxApp: App {
         WindowGroup(id: "main") {
             RootView()
                 .environment(model)
+                .toaDark(.charcoal)
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, TOALocale.arabicLatin)
                 .frame(minWidth: 980, minHeight: 620)
@@ -92,8 +93,14 @@ struct RootView: View {
             .toolbar(removing: .sidebarToggle)
         }
         .navigationSplitViewStyle(.balanced)
-        .background(ToaColor.surface)
-        .toolbarBackground(ToaColor.surface, for: .windowToolbar)
+        .background {
+            ZStack {
+                ToaCharcoal.surfaceSunken
+                DataTraceTile()
+            }
+            .ignoresSafeArea()
+        }
+        .toolbarBackground(ToaCharcoal.background, for: .windowToolbar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -126,7 +133,7 @@ struct RootView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(ToaColor.surface, in: .capsule)
+                            .background(ToaCharcoal.surface, in: .capsule)
                     }
                     .allowsHitTesting(false)
             }
@@ -200,7 +207,7 @@ struct SidebarView: View {
 
     private var charcoal: Bool { scheme == .dark }
     private var sideColor: Color {
-        charcoal ? ToaColor.surface : ToaColor.brandUiGreen
+        charcoal ? ToaCharcoal.surface : ToaColor.brandUiGreen
     }
 
     var body: some View {
@@ -238,13 +245,13 @@ struct SidebarView: View {
 
             HStack(spacing: 6) {
                 Circle()
-                    .fill(model.toolsReady ? ToaColor.Gold.s300 : ToaColor.warning)
+                    .fill(model.toolsReady ? ToaColor.Gold.s300 : ToaCharcoal.warning)
                     .frame(width: 6, height: 6)
                 Text(model.toolsReady ? "الأدوات جاهزة" : "تحقق من الأدوات")
                     .font(TOAFont.font(9.5))
                     .foregroundStyle(ToaColor.brandIvory.opacity(0.6))
                 Spacer()
-                Text("1.2")
+                Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     .font(TOAFont.latin(9))
                     .foregroundStyle(ToaColor.brandIvory.opacity(0.4))
             }

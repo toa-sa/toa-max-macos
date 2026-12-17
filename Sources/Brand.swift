@@ -7,48 +7,75 @@ import AppKit
 
 enum TOAFont {
     enum Weight: String {
-        case regular = "Cairo-Regular"
-        case medium = "Cairo-Medium"
-        case semibold = "Cairo-SemiBold"
-        case bold = "Cairo-Bold"
-    }
+        case regular, medium, semibold, bold
 
-    static func register() {
-        for name in ["Cairo-Regular", "Cairo-Medium", "Cairo-SemiBold", "Cairo-Bold",
-                     "Montserrat-Regular", "Montserrat-Medium", "Montserrat-SemiBold", "Montserrat-Bold"] {
-            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        var cairo: Font.Weight {
+            switch self {
+            case .regular: return .regular
+            case .medium: return .medium
+            case .semibold: return .semibold
+            case .bold: return .bold
+            }
+        }
+
+        var plex: ToaFont.PlexWeight {
+            switch self {
+            case .regular: return .regular
+            case .medium: return .medium
+            case .semibold: return .semiBold
+            case .bold: return .bold
+            }
         }
     }
 
+    @discardableResult
+    static func register() -> Bool { ToaFonts.register() }
+
+    /// Controls and headings: Cairo.
     static func font(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
-        .custom(weight.rawValue, size: size)
+        ToaFont.cairo(size, weight.cairo)
     }
 
-    /// Latin text and digits use Montserrat (identity rule).
+    /// Product reading text and descriptions: IBM Plex Sans Arabic.
+    static func body(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
+        ToaFont.plex(size, weight.plex)
+    }
+
+    /// Latin text and standalone numbers use Montserrat (identity rule).
     static func latin(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
-        let name: String
-        switch weight {
-        case .regular: name = "Montserrat-Regular"
-        case .medium: name = "Montserrat-Medium"
-        case .semibold: name = "Montserrat-SemiBold"
-        case .bold: name = "Montserrat-Bold"
-        }
-        return .custom(name, size: size)
+        ToaFont.montserrat(size, weight.cairo)
     }
 
-    /// A short span of Latin text inside an Arabic line.
     static func num(_ size: CGFloat, _ weight: Weight = .medium) -> Font { latin(size, weight) }
 
-    static let display = font(30, .bold)
-    static let h1 = font(25, .bold)
-    static let h2 = font(19, .bold)
-    static let h3 = font(15, .semibold)
-    static let body = font(13, .regular)
-    static let bodyLarge = font(14.5, .regular)
-    static let small = font(11.5)
-    static let caption = font(10)
-    static let label = font(11.5, .semibold)
+    static let display = ToaFont.cairo(30, .bold)
+    static let h1 = ToaFont.cairo(25, .bold)
+    static let h2 = ToaFont.cairo(19, .bold)
+    static let h3 = ToaFont.cairo(15, .semibold)
+    static let body = ToaFont.plex(14)
+    static let bodyLarge = ToaFont.plex(15)
+    static let small = ToaFont.plex(12.5)
+    static let caption = ToaFont.plex(12.5)
+    static let label = ToaFont.cairo(12.5, .semibold)
+}
+
+extension ToaColor {
+    /// Heading colour: UI green on light, light gold on dark.
+    static let brandHeading = adaptive(light: brandUiGreen, dark: Gold.s200)
+}
+
+/// The official DataTrace tile: one continuous pattern behind the page.
+struct DataTraceTile: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if let img = TOAArt.image(scheme == .dark ? "TOADataTraceDark" : "TOADataTraceLight") {
+            Image(nsImage: img)
+                .resizable(resizingMode: .tile)
+                .opacity(scheme == .dark ? 0.3 : 0.6)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 }
 
 enum TOALocale {
@@ -135,11 +162,11 @@ struct GlassCard: ViewModifier {
         if #available(macOS 26.0, *) {
             let glass: Glass = tint.map { .regular.tint($0) } ?? .regular
             content
-                .background(ToaColor.surface.opacity(0.62), in: .rect(cornerRadius: radius))
+                .background(ToaCharcoal.surface.opacity(0.62), in: .rect(cornerRadius: radius))
                 .glassEffect(interactive ? glass.interactive() : glass, in: .rect(cornerRadius: radius))
                 .overlay {
                     RoundedRectangle(cornerRadius: radius)
-                        .strokeBorder(ToaColor.border, lineWidth: 1)
+                        .strokeBorder(ToaCharcoal.border, lineWidth: 1)
                 }
                 .shadow(color: scheme == .dark ? .black.opacity(0.25) : .black.opacity(0.05),
                         radius: 10, y: 4)
@@ -148,7 +175,7 @@ struct GlassCard: ViewModifier {
                 .background(.regularMaterial, in: .rect(cornerRadius: radius))
                 .overlay {
                     RoundedRectangle(cornerRadius: radius)
-                        .strokeBorder(ToaColor.border, lineWidth: 1)
+                        .strokeBorder(ToaCharcoal.border, lineWidth: 1)
                 }
                 .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
         }
@@ -178,15 +205,15 @@ struct TOASelectPill: View {
                 Text(title).font(TOAFont.font(11, isOn ? .semibold : .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isOn ? ToaColor.Gold.s200 : ToaColor.textSecondary)
+            .foregroundStyle(isOn ? ToaColor.Gold.s200 : ToaCharcoal.textSecondary)
             .padding(.horizontal, 9)
             .frame(minHeight: 28)
             .background(
                 Capsule().fill(isOn ? (scheme == .dark ? ToaColor.Green.s800 : ToaColor.brandUiGreen)
-                                     : ToaColor.surface.opacity(0.55))
+                                     : ToaCharcoal.surface.opacity(0.55))
             )
             .overlay {
-                Capsule().strokeBorder(isOn ? .clear : ToaColor.border, lineWidth: 1)
+                Capsule().strokeBorder(isOn ? .clear : ToaCharcoal.border, lineWidth: 1)
             }
             .contentShape(Capsule())
         }
@@ -194,71 +221,11 @@ struct TOASelectPill: View {
     }
 }
 
-/// TOA primary button (gold, green label) — at most one per screen.
-struct TOAMainButtonStyle: ButtonStyle {
-    var small = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(TOAFont.font(small ? 12.5 : 14, .bold))
-            .padding(.horizontal, small ? 14 : 20)
-            .frame(minHeight: small ? 32 : 40)
-            .foregroundStyle(ToaColor.brandUiGreen)
-            .background(Capsule().fill(ToaColor.brandGold))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .contentShape(Capsule())
-    }
-}
-
-struct TOAGreenButtonStyle: ButtonStyle {
-    var small = false
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorScheme) private var scheme
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(TOAFont.font(small ? 12 : 13.5, .semibold))
-            .padding(.horizontal, small ? 12 : 18)
-            .frame(minHeight: small ? 30 : 38)
-            .foregroundStyle(scheme == .dark ? ToaColor.brandIvory : .white)
-            .background(Capsule().fill(scheme == .dark ? ToaColor.Green.s700 : ToaColor.brandUiGreen))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .contentShape(Capsule())
-    }
-}
-
-struct TOASecondaryButtonStyle: ButtonStyle {
-    var small = false
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorScheme) private var scheme
-    @State private var hover = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(TOAFont.font(small ? 12 : 13.5, .semibold))
-            .padding(.horizontal, small ? 12 : 18)
-            .frame(minHeight: small ? 30 : 38)
-            .foregroundStyle(ToaColor.textPrimary)
-            .background(Capsule().fill(ToaColor.surface.opacity(scheme == .dark ? 0.4 : 0.6)))
-            .overlay {
-                Capsule().strokeBorder(hover ? ToaColor.brandGold : ToaColor.border, lineWidth: 1.2)
-            }
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .contentShape(Capsule())
-            .onHover { hover = $0 }
-    }
-}
-
-extension ButtonStyle where Self == TOAMainButtonStyle {
-    static var toaMain: TOAMainButtonStyle { TOAMainButtonStyle() }
-    static func toaMain(small: Bool) -> TOAMainButtonStyle { TOAMainButtonStyle(small: small) }
-}
-extension ButtonStyle where Self == TOAGreenButtonStyle {
-    static var toaGreen: TOAGreenButtonStyle { TOAGreenButtonStyle() }
-    static func toaGreen(small: Bool) -> TOAGreenButtonStyle { TOAGreenButtonStyle(small: small) }
-}
-extension ButtonStyle where Self == TOASecondaryButtonStyle {
-    static var toaSecondary: TOASecondaryButtonStyle { TOASecondaryButtonStyle() }
-    static func toaSecondary(small: Bool) -> TOASecondaryButtonStyle { TOASecondaryButtonStyle(small: small) }
+extension ButtonStyle where Self == ToaButtonStyle {
+    static var toaMain: ToaButtonStyle { .toa(.main) }
+    static func toaMain(small: Bool) -> ToaButtonStyle { .toa(.main, small: small) }
+    static var toaGreen: ToaButtonStyle { .toa(.primary) }
+    static func toaGreen(small: Bool) -> ToaButtonStyle { .toa(.primary, small: small) }
+    static var toaSecondary: ToaButtonStyle { .toa(.secondary) }
+    static func toaSecondary(small: Bool) -> ToaButtonStyle { .toa(.secondary, small: small) }
 }
