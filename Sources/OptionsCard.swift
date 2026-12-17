@@ -37,20 +37,20 @@ struct InspectorView: View {
                     }
                     .padding(14)
                 }
-                .background(ToaColor.surface)
+                .background(ToaCharcoal.surface)
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "sidebar.right")
                         .font(.system(size: 20, weight: .light))
-                        .foregroundStyle(ToaColor.textSecondary.opacity(0.5))
+                        .foregroundStyle(ToaCharcoal.textSecondary.opacity(0.5))
                     Text("اختر تنزيلًا")
                         .font(TOAFont.font(13, .semibold))
                     Text("تظهر هنا التفاصيل والصيغة والجودة.")
                         .font(TOAFont.font(10.5))
-                        .foregroundStyle(ToaColor.textSecondary)
+                        .foregroundStyle(ToaCharcoal.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(ToaColor.surface)
+                .background(ToaCharcoal.surface)
             }
         }
         .sheet(item: $pendingDelete) { job in
@@ -80,9 +80,9 @@ struct InspectorView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(ToaColor.textSecondary)
+                    .foregroundStyle(ToaCharcoal.textSecondary)
                     .frame(width: 20, height: 20)
-                    .background(ToaColor.textPrimary.opacity(0.05), in: .circle)
+                    .background(ToaCharcoal.textPrimary.opacity(0.05), in: .circle)
             }
             .buttonStyle(.plain)
             .help("إغلاق المفتش")
@@ -104,7 +104,7 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(info.title)
                 .font(TOAFont.font(12, .semibold))
-                .foregroundStyle(ToaColor.textPrimary)
+                .foregroundStyle(ToaCharcoal.textPrimary)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -123,7 +123,7 @@ struct InspectorView: View {
                 }
             }
             .font(TOAFont.font(9.5))
-            .foregroundStyle(ToaColor.textSecondary)
+            .foregroundStyle(ToaCharcoal.textSecondary)
         }
     }
 
@@ -152,18 +152,18 @@ struct InspectorView: View {
                                     .lineLimit(1)
                                 Text(profile.shortHint)
                                     .font(TOAFont.font(8))
-                                    .foregroundStyle(model.profile == profile ? ToaColor.Gold.s200.opacity(0.8) : ToaColor.textSecondary)
+                                    .foregroundStyle(model.profile == profile ? ToaColor.Gold.s200.opacity(0.8) : ToaCharcoal.textSecondary)
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 0)
                         }
-                        .foregroundStyle(model.profile == profile ? ToaColor.Gold.s200 : ToaColor.textPrimary)
+                        .foregroundStyle(model.profile == profile ? ToaColor.Gold.s200 : ToaCharcoal.textPrimary)
                         .padding(.horizontal, 7)
                         .frame(height: 38)
-                        .background(model.profile == profile ? selectedFill : ToaColor.background.opacity(0.55), in: .rect(cornerRadius: 8))
+                        .background(model.profile == profile ? selectedFill : ToaCharcoal.background.opacity(0.55), in: .rect(cornerRadius: 8))
                         .overlay {
                             RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(model.profile == profile ? selectedBorder : ToaColor.border, lineWidth: 1)
+                                .strokeBorder(model.profile == profile ? selectedBorder : ToaCharcoal.border, lineWidth: 1)
                         }
                     }
                     .buttonStyle(.plain)
@@ -185,11 +185,11 @@ struct InspectorView: View {
                             .font(cap == .maximum ? TOAFont.font(9.5, model.quality == cap ? .semibold : .regular)
                                                   : TOAFont.latin(9, model.quality == cap ? .semibold : .regular))
                             .foregroundStyle(model.quality == cap ? ToaColor.Gold.s200
-                                             : (available ? ToaColor.textSecondary : ToaColor.textSecondary.opacity(0.35)))
+                                             : (available ? ToaCharcoal.textSecondary : ToaCharcoal.textSecondary.opacity(0.35)))
                             .frame(maxWidth: .infinity)
                             .frame(height: 22)
-                            .background(model.quality == cap ? selectedFill : ToaColor.background.opacity(0.55), in: .capsule)
-                            .overlay { Capsule().strokeBorder(model.quality == cap ? selectedBorder : ToaColor.border, lineWidth: 0.9) }
+                            .background(model.quality == cap ? selectedFill : ToaCharcoal.background.opacity(0.55), in: .capsule)
+                            .overlay { Capsule().strokeBorder(model.quality == cap ? selectedBorder : ToaCharcoal.border, lineWidth: 0.9) }
                     }
                     .buttonStyle(.plain)
                     .disabled(!available)
@@ -208,11 +208,11 @@ struct InspectorView: View {
                     } label: {
                         Text(item.title)
                             .font(TOAFont.font(9.5, model.speed == item ? .semibold : .regular))
-                            .foregroundStyle(model.speed == item ? ToaColor.Gold.s200 : ToaColor.textSecondary)
+                            .foregroundStyle(model.speed == item ? ToaColor.Gold.s200 : ToaCharcoal.textSecondary)
                             .frame(maxWidth: .infinity)
                             .frame(height: 22)
-                            .background(model.speed == item ? selectedFill : ToaColor.background.opacity(0.55), in: .capsule)
-                            .overlay { Capsule().strokeBorder(model.speed == item ? selectedBorder : ToaColor.border, lineWidth: 0.9) }
+                            .background(model.speed == item ? selectedFill : ToaCharcoal.background.opacity(0.55), in: .capsule)
+                            .overlay { Capsule().strokeBorder(model.speed == item ? selectedBorder : ToaCharcoal.border, lineWidth: 0.9) }
                     }
                     .buttonStyle(.plain)
                 }
@@ -236,15 +236,15 @@ struct InspectorView: View {
         HStack {
             Text(name)
                 .font(TOAFont.font(10))
-                .foregroundStyle(ToaColor.textSecondary)
+                .foregroundStyle(ToaCharcoal.textSecondary)
             Spacer()
             Text(value)
                 .font(TOAFont.font(10, .medium))
-                .foregroundStyle(ToaColor.textPrimary)
+                .foregroundStyle(ToaCharcoal.textPrimary)
         }
         .padding(.horizontal, 9)
         .frame(height: 26)
-        .background(ToaColor.background.opacity(0.55), in: .rect(cornerRadius: 6))
+        .background(ToaCharcoal.background.opacity(0.55), in: .rect(cornerRadius: 6))
     }
 
     private var folderLine: some View {
@@ -257,7 +257,7 @@ struct InspectorView: View {
                 .truncationMode(.middle)
                 .environment(\.layoutDirection, .leftToRight)
         }
-        .foregroundStyle(ToaColor.textSecondary.opacity(0.9))
+        .foregroundStyle(ToaCharcoal.textSecondary.opacity(0.9))
     }
 
     @ViewBuilder
@@ -296,8 +296,8 @@ struct InspectorView: View {
                             .font(TOAFont.font(10.5))
                             .padding(.horizontal, 10)
                             .frame(height: 28)
-                            .background(ToaColor.background.opacity(0.6), in: .rect(cornerRadius: 7))
-                            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(ToaColor.border, lineWidth: 1) }
+                            .background(ToaCharcoal.background.opacity(0.6), in: .rect(cornerRadius: 7))
+                            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(ToaCharcoal.border, lineWidth: 1) }
                     }
                     .buttonStyle(.plain)
                 } else if case .failed = job.state {
@@ -314,9 +314,9 @@ struct InspectorView: View {
                         .font(TOAFont.font(10.5))
                         .padding(.horizontal, 10)
                         .frame(height: 28)
-                        .foregroundStyle(ToaColor.error)
-                        .background(ToaColor.error.opacity(0.06), in: .rect(cornerRadius: 7))
-                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(ToaColor.error.opacity(0.25), lineWidth: 1) }
+                        .foregroundStyle(ToaCharcoal.error)
+                        .background(ToaCharcoal.error.opacity(0.06), in: .rect(cornerRadius: 7))
+                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(ToaCharcoal.error.opacity(0.25), lineWidth: 1) }
                 }
                 .buttonStyle(.plain)
             }
@@ -326,6 +326,6 @@ struct InspectorView: View {
     private func label(_ text: String) -> some View {
         Text(text)
             .font(TOAFont.font(9.5, .bold))
-            .foregroundStyle(ToaColor.textSecondary)
+            .foregroundStyle(ToaCharcoal.textSecondary)
     }
 }

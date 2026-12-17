@@ -18,7 +18,7 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     Text("الفحمي مظهر داكن محايد بهوية تُوَا؛ والفاتح هو الافتراضي للطباعة والنهار.")
                         .font(TOAFont.font(9.5))
-                        .foregroundStyle(ToaColor.textSecondary)
+                        .foregroundStyle(ToaCharcoal.textSecondary)
                 }
 
                 Section("مجلد التنزيل") {
@@ -60,13 +60,13 @@ struct SettingsView: View {
                     ForEach(["yt-dlp", "ffmpeg", "ffprobe", "deno", "aria2c"], id: \.self) { tool in
                         HStack {
                             Image(systemName: Tools.find(tool) != nil ? "checkmark.circle.fill" : "circle.dashed")
-                                .foregroundStyle(Tools.find(tool) != nil ? ToaColor.success : ToaColor.warning)
+                                .foregroundStyle(Tools.find(tool) != nil ? ToaCharcoal.success : ToaCharcoal.warning)
                             Text(tool)
                                 .font(TOAFont.latin(10.5))
                             Spacer()
                             Text(versions[tool] ?? (Tools.find(tool) == nil ? "غير مثبت" : "…"))
                                 .font(TOAFont.latin(9))
-                                .foregroundStyle(ToaColor.textSecondary)
+                                .foregroundStyle(ToaCharcoal.textSecondary)
                                 .lineLimit(1)
                         }
                     }
@@ -77,7 +77,7 @@ struct SettingsView: View {
                     تحديث الأدوات يحمي التنزيل من تغييرات المنصات. نفّذ الأمر في الطرفية عند الحاجة:
                     """)
                     .font(TOAFont.font(10))
-                    .foregroundStyle(ToaColor.textSecondary)
+                    .foregroundStyle(ToaCharcoal.textSecondary)
 
                     HStack {
                         Text("brew upgrade yt-dlp ffmpeg deno")
@@ -94,7 +94,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("التطبيق يعيد المحاولة تلقائيًا إذا تغيّرت صيغ الموقع، لكن تحديث yt-dlp يبقى الأهم.")
                         .font(TOAFont.font(9.5))
-                        .foregroundStyle(ToaColor.textSecondary)
+                        .foregroundStyle(ToaCharcoal.textSecondary)
                 }
 
                 Section {
@@ -110,7 +110,7 @@ struct SettingsView: View {
                     يعمل التطبيق محليًا بالكامل. لا حسابات، لا تتبّع، ولا تُرسل بياناتك لأي خادم. الاتصالات فقط إلى المنصة لجلب الفيديو، وإلى npm لمكوّن yt-dlp الرسمي عند الحاجة.
                     """)
                     .font(TOAFont.font(10.5))
-                    .foregroundStyle(ToaColor.textSecondary)
+                    .foregroundStyle(ToaCharcoal.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -120,7 +120,7 @@ struct SettingsView: View {
                     لا يخزّنها ولا يرسلها لأي جهة، وقد يطلب macOS إذن Keychain أول مرة.
                     """)
                     .font(TOAFont.font(10.5))
-                    .foregroundStyle(ToaColor.textSecondary)
+                    .foregroundStyle(ToaCharcoal.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -128,17 +128,17 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         TOADigitalLogo(height: 44)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("TOA Max 1.2")
+                            Text(verbatim: "TOA Max " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
                                 .font(TOAFont.font(11, .bold))
                             Text("من تطبيقات TOA Digital · toa.sa")
                                 .font(TOAFont.font(9.5))
-                                .foregroundStyle(ToaColor.textSecondary)
+                                .foregroundStyle(ToaCharcoal.textSecondary)
                         }
                         Spacer()
                     }
                     Text("مبني على yt-dlp و FFmpeg.")
                         .font(TOAFont.font(9.5))
-                        .foregroundStyle(ToaColor.textSecondary)
+                        .foregroundStyle(ToaCharcoal.textSecondary)
                 }
             }
             .formStyle(.grouped)

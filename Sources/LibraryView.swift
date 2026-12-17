@@ -30,17 +30,17 @@ struct LibraryView: View {
                                 .padding(.horizontal, 16)
                                 .background(model.selectedJobID == job.id ? ToaColor.brandGold.opacity(0.13) : Color.clear)
                                 .overlay(alignment: .bottom) {
-                                    Rectangle().fill(ToaColor.border.opacity(0.6)).frame(height: 1)
+                                    Rectangle().fill(ToaCharcoal.border.opacity(0.6)).frame(height: 1)
                                 }
                                 .contextMenu { menu(job) }
                         }
                     }
                 }
-                .background(ToaColor.surface)
+                .background(ToaCharcoal.surface)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(ToaColor.surface)
+        .background(ToaCharcoal.surface)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -66,7 +66,7 @@ struct LibraryView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 10))
-                .foregroundStyle(ToaColor.textSecondary)
+                .foregroundStyle(ToaCharcoal.textSecondary)
             TextField("بحث بالعنوان أو القناة", text: $query)
                 .textFieldStyle(.plain)
                 .font(TOAFont.font(11))
@@ -74,13 +74,13 @@ struct LibraryView: View {
             Spacer()
             Text("\(items.count) عنصر")
                 .font(TOAFont.font(10))
-                .foregroundStyle(ToaColor.textSecondary)
+                .foregroundStyle(ToaCharcoal.textSecondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(ToaColor.surface)
+        .background(ToaCharcoal.surface)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(ToaColor.border).frame(height: 1)
+            Rectangle().fill(ToaCharcoal.border).frame(height: 1)
         }
     }
 
@@ -96,12 +96,12 @@ struct LibraryView: View {
             Color.clear.frame(width: 22, height: 1)
         }
         .font(TOAFont.font(9.5, .bold))
-        .foregroundStyle(ToaColor.textSecondary)
+        .foregroundStyle(ToaCharcoal.textSecondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
-        .background(ToaColor.background.opacity(0.6))
+        .background(ToaCharcoal.background.opacity(0.6))
         .overlay(alignment: .bottom) {
-            Rectangle().fill(ToaColor.border).frame(height: 1)
+            Rectangle().fill(ToaCharcoal.border).frame(height: 1)
         }
     }
 
@@ -109,7 +109,7 @@ struct LibraryView: View {
         HStack(spacing: 8) {
             Text(job.video.title)
                 .font(TOAFont.font(11.5, .medium))
-                .foregroundStyle(ToaColor.textPrimary)
+                .foregroundStyle(ToaCharcoal.textPrimary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -118,12 +118,12 @@ struct LibraryView: View {
 
             Text(job.profile.name)
                 .font(TOAFont.latin(9.5))
-                .foregroundStyle(ToaColor.textSecondary)
+                .foregroundStyle(ToaCharcoal.textSecondary)
                 .frame(width: 78, alignment: .leading)
 
             Text(job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
                 .font(TOAFont.font(9.5))
-                .foregroundStyle(ToaColor.textSecondary)
+                .foregroundStyle(ToaCharcoal.textSecondary)
                 .frame(width: 46, alignment: .leading)
 
             StateBadge(state: job.state)
@@ -131,7 +131,7 @@ struct LibraryView: View {
 
             Text((job.finishedAt ?? job.startedAt).toaStamp)
                 .font(TOAFont.font(9.5))
-                .foregroundStyle(ToaColor.textSecondary)
+                .foregroundStyle(ToaCharcoal.textSecondary)
                 .frame(width: 112, alignment: .leading)
 
             Button {
@@ -139,7 +139,7 @@ struct LibraryView: View {
             } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(ToaColor.error.opacity(0.9))
+                    .foregroundStyle(ToaCharcoal.error.opacity(0.9))
                     .frame(width: 22)
             }
             .buttonStyle(.borderless)
