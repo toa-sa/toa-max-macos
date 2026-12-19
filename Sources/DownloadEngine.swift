@@ -10,53 +10,110 @@ struct DownloadUpdate: Sendable {
 
 
 enum BrowserCookies {
-    /// Which browser actually has a cookie store on disk right now.
-    /// Checking the database (not just the app folder) avoids yt-dlp failing with
-    /// "could not find ... cookies database" while the profile is being written.
-    static func source() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        func exists(_ relative: String) -> Bool {
-            FileManager.default.fileExists(atPath: home.appendingPathComponent(relative).path)
-        }
-        func anyFile(_ relativeDir: String, prefix: String, suffix: String) -> Bool {
-            let dir = home.appendingPathComponent(relativeDir)
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return false }
-            return names.contains { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }
-        }
+    private static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
 
-        // Chromium family: <root>/Default/Cookies or <root>/Profile */Cookies.
-        let chromium: [(String, String)] = [
-            ("chrome", "Library/Application Support/Google/Chrome"),
-            ("edge", "Library/Application Support/Microsoft Edge"),
-        ]
-        for (name, root) in chromium {
-            if exists("\(root)/Default/Cookies") { return name }
-            let base = home.appendingPathComponent(root)
-            if let profiles = try? FileManager.default.contentsOfDirectory(atPath: base.path) {
-                for profile in profiles where profile.hasPrefix("Profile ") {
-                    if exists("\(root)/\(profile)/Cookies") { return name }
-                }
-            }
+    private static func exists(_ relative: String) -> Bool {
+        FileManager.default.fileExists(atPath: home.appendingPathComponent(relative).path)
+    }
+
+    private static let chromiumStores: [(String, String)] = [
+        ("chrome", "Library/Application Support/Google/Chrome"),
+        ("edge", "Library/Application Support/Microsoft Edge"),
+    ]
+
+    /// Every Chromium cookie database present right now (Default + all Profile *).
+    private static func chromiumCookieDBs(root: String) -> [URL] {
+        let base = home.appendingPathComponent(root)
+        var dirs = ["Default"]
+        if let profiles = try? FileManager.default.contentsOfDirectory(atPath: base.path) {
+            dirs += profiles.filter { $0.hasPrefix("Profile ") }
         }
-        if exists("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies")
-            || exists("Library/Cookies/Cookies.binarycookies")
-            || exists("Library/Safari") {
-            return "safari"
-        }
-        if anyFile("Library/Application Support/Firefox/Profiles", prefix: "", suffix: "cookies.sqlite") {
-            return "firefox"
+        return dirs.map { base.appendingPathComponent("\($0)/Cookies") }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    private static func firefoxCookieDB() -> URL? {
+        let dir = home.appendingPathComponent("Library/Application Support/Firefox/Profiles")
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return nil }
+        for name in names {
+            let db = dir.appendingPathComponent("\(name)/cookies.sqlite")
+            if FileManager.default.fileExists(atPath: db.path) { return db }
         }
         return nil
     }
 
+    private static let safariStores = [
+        "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+        "Library/Cookies/Cookies.binarycookies",
+    ]
+
+    /// Which browser actually has a cookie store on disk right now.
+    /// Checking the database (not just the app folder) avoids yt-dlp failing with
+    /// "could not find ... cookies database" while the profile is being written.
+    static func source() -> String? {
+        for (name, root) in chromiumStores where !chromiumCookieDBs(root: root).isEmpty {
+            return name
+        }
+        if safariStores.contains(where: exists) || exists("Library/Safari") {
+            return "safari"
+        }
+        if firefoxCookieDB() != nil { return "firefox" }
+        return nil
+    }
+
+    /// Since late 2026 X answers yt-dlp's guest-token request with HTTP 403, so an
+    /// X post extracts only through a logged-in browser session. Pick the browser
+    /// that really holds an X login: the `auth_token` cookie for x.com, readable
+    /// from the cookie databases without decrypting values. Safari keeps a binary
+    /// file that cannot be inspected cheaply, so its store counts as a last resort.
+    static func xSource() -> String? {
+        for (name, root) in chromiumStores {
+            for db in chromiumCookieDBs(root: root)
+            where hasXLogin(db: db, table: "cookies", hostColumn: "host_key") {
+                return name
+            }
+        }
+        if let db = firefoxCookieDB(), hasXLogin(db: db, table: "moz_cookies", hostColumn: "host") {
+            return "firefox"
+        }
+        if safariStores.contains(where: exists) { return "safari" }
+        return nil
+    }
+
+    private static func hasXLogin(db: URL, table: String, hostColumn: String) -> Bool {
+        let sqlite = "/usr/bin/sqlite3"
+        guard FileManager.default.isExecutableFile(atPath: sqlite) else { return false }
+        let query = "SELECT 1 FROM \(table) WHERE name='auth_token' AND \(hostColumn) LIKE '%x.com' LIMIT 1"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: sqlite)
+        process.arguments = ["-readonly", db.path, query]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        process.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+    }
+
+    /// Instagram works with any present store today; X needs one holding its login.
+    private static func browser(for platform: Platform) -> String? {
+        switch platform {
+        case .instagram: return source()
+        case .x: return xSource()
+        default: return nil
+        }
+    }
+
     static func arguments(for link: ParsedLink) -> [String] {
-        guard link.usesBrowserCookies, let browser = source() else { return [] }
-        return ["--cookies-from-browser", browser]
+        guard link.usesBrowserCookies, let chosen = browser(for: link.platform) else { return [] }
+        return ["--cookies-from-browser", chosen]
     }
 
     static func arguments(for video: VideoInfo) -> [String] {
-        guard video.resolvedPlatform == .instagram, let browser = source() else { return [] }
-        return ["--cookies-from-browser", browser]
+        guard let chosen = browser(for: video.resolvedPlatform) else { return [] }
+        return ["--cookies-from-browser", chosen]
     }
 }
 
@@ -144,6 +201,9 @@ enum Metadata {
         }
         if lower.contains("empty media response") || lower.contains("login required") {
             return "إنستقرام يطلب تسجيل دخول لهذا المنشور. سجّل الدخول في Chrome ثم إعادة المحاولة."
+        }
+        if lower.contains("[twitter]") && (lower.contains("forbidden") || lower.contains("403")) {
+            return "X يطلب تسجيل دخول لجلب هذا المنشور. سجّل الدخول لحسابك في X من متصفحك ثم إعادة المحاولة."
         }
         let lines = stderr.split(separator: "\n").map(String.init)
         let meaningful = lines.last { line in
