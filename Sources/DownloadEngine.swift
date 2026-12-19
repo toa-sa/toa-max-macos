@@ -10,110 +10,53 @@ struct DownloadUpdate: Sendable {
 
 
 enum BrowserCookies {
-    private static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
-
-    private static func exists(_ relative: String) -> Bool {
-        FileManager.default.fileExists(atPath: home.appendingPathComponent(relative).path)
-    }
-
-    private static let chromiumStores: [(String, String)] = [
-        ("chrome", "Library/Application Support/Google/Chrome"),
-        ("edge", "Library/Application Support/Microsoft Edge"),
-    ]
-
-    /// Every Chromium cookie database present right now (Default + all Profile *).
-    private static func chromiumCookieDBs(root: String) -> [URL] {
-        let base = home.appendingPathComponent(root)
-        var dirs = ["Default"]
-        if let profiles = try? FileManager.default.contentsOfDirectory(atPath: base.path) {
-            dirs += profiles.filter { $0.hasPrefix("Profile ") }
-        }
-        return dirs.map { base.appendingPathComponent("\($0)/Cookies") }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-    }
-
-    private static func firefoxCookieDB() -> URL? {
-        let dir = home.appendingPathComponent("Library/Application Support/Firefox/Profiles")
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return nil }
-        for name in names {
-            let db = dir.appendingPathComponent("\(name)/cookies.sqlite")
-            if FileManager.default.fileExists(atPath: db.path) { return db }
-        }
-        return nil
-    }
-
-    private static let safariStores = [
-        "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
-        "Library/Cookies/Cookies.binarycookies",
-    ]
-
     /// Which browser actually has a cookie store on disk right now.
     /// Checking the database (not just the app folder) avoids yt-dlp failing with
     /// "could not find ... cookies database" while the profile is being written.
     static func source() -> String? {
-        for (name, root) in chromiumStores where !chromiumCookieDBs(root: root).isEmpty {
-            return name
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        func exists(_ relative: String) -> Bool {
+            FileManager.default.fileExists(atPath: home.appendingPathComponent(relative).path)
         }
-        if safariStores.contains(where: exists) || exists("Library/Safari") {
-            return "safari"
+        func anyFile(_ relativeDir: String, prefix: String, suffix: String) -> Bool {
+            let dir = home.appendingPathComponent(relativeDir)
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return false }
+            return names.contains { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }
         }
-        if firefoxCookieDB() != nil { return "firefox" }
-        return nil
-    }
 
-    /// Since late 2026 X answers yt-dlp's guest-token request with HTTP 403, so an
-    /// X post extracts only through a logged-in browser session. Pick the browser
-    /// that really holds an X login: the `auth_token` cookie for x.com, readable
-    /// from the cookie databases without decrypting values. Safari keeps a binary
-    /// file that cannot be inspected cheaply, so its store counts as a last resort.
-    static func xSource() -> String? {
-        for (name, root) in chromiumStores {
-            for db in chromiumCookieDBs(root: root)
-            where hasXLogin(db: db, table: "cookies", hostColumn: "host_key") {
-                return name
+        // Chromium family: <root>/Default/Cookies or <root>/Profile */Cookies.
+        let chromium: [(String, String)] = [
+            ("chrome", "Library/Application Support/Google/Chrome"),
+            ("edge", "Library/Application Support/Microsoft Edge"),
+        ]
+        for (name, root) in chromium {
+            if exists("\(root)/Default/Cookies") { return name }
+            let base = home.appendingPathComponent(root)
+            if let profiles = try? FileManager.default.contentsOfDirectory(atPath: base.path) {
+                for profile in profiles where profile.hasPrefix("Profile ") {
+                    if exists("\(root)/\(profile)/Cookies") { return name }
+                }
             }
         }
-        if let db = firefoxCookieDB(), hasXLogin(db: db, table: "moz_cookies", hostColumn: "host") {
+        if exists("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies")
+            || exists("Library/Cookies/Cookies.binarycookies")
+            || exists("Library/Safari") {
+            return "safari"
+        }
+        if anyFile("Library/Application Support/Firefox/Profiles", prefix: "", suffix: "cookies.sqlite") {
             return "firefox"
         }
-        if safariStores.contains(where: exists) { return "safari" }
         return nil
-    }
-
-    private static func hasXLogin(db: URL, table: String, hostColumn: String) -> Bool {
-        let sqlite = "/usr/bin/sqlite3"
-        guard FileManager.default.isExecutableFile(atPath: sqlite) else { return false }
-        let query = "SELECT 1 FROM \(table) WHERE name='auth_token' AND \(hostColumn) LIKE '%x.com' LIMIT 1"
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: sqlite)
-        process.arguments = ["-readonly", db.path, query]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return false }
-        process.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) == "1"
-    }
-
-    /// Instagram works with any present store today; X needs one holding its login.
-    private static func browser(for platform: Platform) -> String? {
-        switch platform {
-        case .instagram: return source()
-        case .x: return xSource()
-        default: return nil
-        }
     }
 
     static func arguments(for link: ParsedLink) -> [String] {
-        guard link.usesBrowserCookies, let chosen = browser(for: link.platform) else { return [] }
-        return ["--cookies-from-browser", chosen]
+        guard link.usesBrowserCookies, let browser = source() else { return [] }
+        return ["--cookies-from-browser", browser]
     }
 
     static func arguments(for video: VideoInfo) -> [String] {
-        guard let chosen = browser(for: video.resolvedPlatform) else { return [] }
-        return ["--cookies-from-browser", chosen]
+        guard video.resolvedPlatform == .instagram, let browser = source() else { return [] }
+        return ["--cookies-from-browser", browser]
     }
 }
 
@@ -135,6 +78,20 @@ enum EngineError: LocalizedError {
 
 enum Metadata {
     static func fetch(link: ParsedLink) async throws -> VideoInfo {
+        if link.platform == .x {
+            let post = try await XService.fetch(tweetID: link.id)
+            return VideoInfo(
+                id: link.id,
+                title: post.title,
+                channel: post.author,
+                duration: post.duration,
+                thumbnail: post.thumbnail,
+                viewCount: post.viewCount,
+                heights: post.heights,
+                pageURL: link.url,
+                platform: .x
+            )
+        }
         guard let ytdlp = Tools.find("yt-dlp") else { throw EngineError.missingTool("yt-dlp") }
         let url = link.url.absoluteString
         var args = ["--ignore-config", "--no-playlist", "--no-warnings", "--skip-download",
@@ -201,9 +158,6 @@ enum Metadata {
         }
         if lower.contains("empty media response") || lower.contains("login required") {
             return "إنستقرام يطلب تسجيل دخول لهذا المنشور. سجّل الدخول في Chrome ثم إعادة المحاولة."
-        }
-        if lower.contains("[twitter]") && (lower.contains("forbidden") || lower.contains("403")) {
-            return "X يطلب تسجيل دخول لجلب هذا المنشور. سجّل الدخول لحسابك في X من متصفحك ثم إعادة المحاولة."
         }
         let lines = stderr.split(separator: "\n").map(String.init)
         let meaningful = lines.last { line in
@@ -312,11 +266,34 @@ final class DownloadRunner: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         send(.preparing, 0, "تجهيز التنزيل…")
 
+        // X posts resolve through the public fxtwitter metadata and download from
+        // X's own CDN, so no browser cookies or Full Disk Access are needed.
+        var directMediaURL: URL?
+        if job.video.resolvedPlatform == .x {
+            do {
+                let post = try await XService.fetch(tweetID: job.video.id)
+                guard let variant = XService.pickVariant(from: post, quality: job.quality) else {
+                    send(.failed("لم نجد مقطعًا في هذا الرابط."), 0, "لم يكتمل")
+                    return
+                }
+                directMediaURL = variant.url
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                send(.failed(message), 0, "لم يكتمل")
+                return
+            }
+        }
+
         var attempt = 0
         while true {
             let override: String? = attempt == 0 ? nil : fallbackFormat(for: job)
-            let args = BrowserCookies.arguments(for: job.video)
-                + arguments(for: job, folder: folder, formatOverride: override)
+            let args: [String]
+            if let directMediaURL {
+                args = directArguments(for: job, folder: folder, mediaURL: directMediaURL)
+            } else {
+                args = BrowserCookies.arguments(for: job.video)
+                    + arguments(for: job, folder: folder, formatOverride: override)
+            }
             let wrapped: @Sendable (DownloadJob.State, Double?, String?, String?) -> Void = { state, progress, detail, path in
                 emit(DownloadUpdate(id: job.id, state: state, progress: progress, detail: detail, outputPath: path))
             }
@@ -430,8 +407,8 @@ final class DownloadRunner: @unchecked Sendable {
         return AttemptResult(status: status, error: error, path: path, cancelled: wasCancelled)
     }
 
-    private func arguments(for job: DownloadJob, folder: URL, formatOverride: String? = nil) -> [String] {
-        var args = [
+    private func baseArguments(for job: DownloadJob, folder: URL) -> [String] {
+        [
             "--ignore-config", "--no-playlist", "--no-overwrites", "--continue",
             "--remote-components", "ejs:npm",
             "--retries", "10", "--fragment-retries", "10", "--extractor-retries", "3",
@@ -444,6 +421,36 @@ final class DownloadRunner: @unchecked Sendable {
             "--embed-metadata", "--no-embed-info-json",
             "-P", folder.path
         ]
+    }
+
+    private func turboArguments(for job: DownloadJob) -> [String] {
+        guard job.speed == .turbo, let aria = Tools.find("aria2c") else { return [] }
+        return [
+            "--downloader", aria, "--downloader", "dash,m3u8:native",
+            "--downloader-args", "aria2c:-x 8 -s 8 -k 1M --max-tries=5 --retry-wait=2"
+        ]
+    }
+
+    /// Direct media URL (an MP4 on X's CDN): no format selector, just the
+    /// conversion the chosen profile asks for.
+    private func directArguments(for job: DownloadJob, folder: URL, mediaURL: URL) -> [String] {
+        var args = baseArguments(for: job, folder: folder)
+        switch job.profile {
+        case .audioM4A:
+            args += ["--extract-audio", "--audio-format", "m4a"]
+        case .appleMP4, .maxMP4:
+            args += ["--remux-video", "mp4"]
+        case .originalMKV:
+            args += ["--remux-video", "mkv"]
+        }
+        args += ["-o", XService.outputName(title: job.video.title, id: job.video.id, profile: job.profile)]
+        args += turboArguments(for: job)
+        args += ["--", mediaURL.absoluteString]
+        return args
+    }
+
+    private func arguments(for job: DownloadJob, folder: URL, formatOverride: String? = nil) -> [String] {
+        var args = baseArguments(for: job, folder: folder)
 
         // Height only exists on video streams. Audio-only streams report none, so a
         // height cap on `ba` matches nothing and makes yt-dlp fail the whole request.
@@ -477,13 +484,7 @@ final class DownloadRunner: @unchecked Sendable {
             ? "" : " [%(height)sp]"
         let template = "%(title).160B [%(id)s]\(heightTemplate) [\(job.profile.name)].%(ext)s"
         args += ["-o", template]
-
-        if job.speed == .turbo, let aria = Tools.find("aria2c") {
-            args += [
-                "--downloader", aria, "--downloader", "dash,m3u8:native",
-                "--downloader-args", "aria2c:-x 8 -s 8 -k 1M --max-tries=5 --retry-wait=2"
-            ]
-        }
+        args += turboArguments(for: job)
         args += ["--", job.video.resolvedURL.absoluteString]
         return args
     }

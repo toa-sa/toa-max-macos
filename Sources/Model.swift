@@ -451,9 +451,9 @@ struct ParsedLink: Sendable {
     let url: URL
     let id: String
 
-    /// Instagram and X only serve media to a logged-in session, so the app passes
-    /// the user's own browser cookies to yt-dlp. Nothing is stored or sent anywhere else.
-    var usesBrowserCookies: Bool { platform == .instagram || platform == .x }
+    /// Instagram only serves media to a logged-in session, so the app passes the
+    /// user's own browser cookies to yt-dlp. Nothing is stored or sent anywhere else.
+    var usesBrowserCookies: Bool { platform == .instagram }
 }
 
 enum LinkError: LocalizedError {
