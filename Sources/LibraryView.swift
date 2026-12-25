@@ -116,15 +116,27 @@ struct LibraryView: View {
             PlatformBadge(platform: job.video.resolvedPlatform)
                 .frame(width: 54, alignment: .leading)
 
-            Text(job.profile.name)
-                .font(TOAFont.latin(9.5))
-                .foregroundStyle(ToaCharcoal.textSecondary)
-                .frame(width: 78, alignment: .leading)
+            if job.isGallery == true {
+                Text("صور ×\(job.mediaCount ?? job.video.imageCount ?? job.doneCount ?? 0)")
+                    .font(TOAFont.font(9.5))
+                    .foregroundStyle(ToaCharcoal.textSecondary)
+                    .frame(width: 78, alignment: .leading)
 
-            Text(job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
-                .font(TOAFont.font(9.5))
-                .foregroundStyle(ToaCharcoal.textSecondary)
-                .frame(width: 46, alignment: .leading)
+                Text("—")
+                    .font(TOAFont.font(9.5))
+                    .foregroundStyle(ToaCharcoal.textSecondary)
+                    .frame(width: 46, alignment: .leading)
+            } else {
+                Text(job.profile.name)
+                    .font(TOAFont.latin(9.5))
+                    .foregroundStyle(ToaCharcoal.textSecondary)
+                    .frame(width: 78, alignment: .leading)
+
+                Text(job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
+                    .font(TOAFont.font(9.5))
+                    .foregroundStyle(ToaCharcoal.textSecondary)
+                    .frame(width: 46, alignment: .leading)
+            }
 
             StateBadge(state: job.state)
                 .frame(width: 62, alignment: .leading)

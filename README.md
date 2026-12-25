@@ -1,130 +1,111 @@
 # TOA Max — macOS
 
-واجهة ماك أصلية (SwiftUI) لتنزيل الفيديو من **YouTube** أو **X (تويتر)** أو **Facebook**
-أو **Instagram**، بالصيغة والجودة التي تختارها. مبنية على `yt-dlp` و`FFmpeg`، بتصميم زجاجي يناسب macOS 27.
+[العربية](README.ar.md) · English
 
-مبنية على العمل الأصلي [ikhd/youtube-max-downloader](https://github.com/ikhd/youtube-max-downloader)
-لصاحبه **Khalid (ikhd)**، وتستخدم أدواته نفسها. الشكر له على الأساس الذي بُني عليه هذا التطبيق.
+![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-0D3B2E) ![License](https://img.shields.io/badge/license-MIT-C79A2E) ![Tested](https://img.shields.io/badge/tested-macOS%2014%2B-8A6A1E)
 
-![واجهة التطبيق](docs/preview.png)
+**A native macOS app that downloads video from YouTube, X, Facebook, Instagram and TikTok — including TikTok photo posts — in the format and quality you choose.**
 
-## التحميل
+TOA Max is a SwiftUI/AppKit interface over `yt-dlp` and `FFmpeg`. Paste a link, pick a format, and the file lands in `~/Movies/YouTube Downloads`. Everything runs on your Mac: no accounts, no telemetry, no server.
 
-نسخة جاهزة للماك بلا بناء من صفحة الإصدارات:
+![TOA Max](docs/preview.png)
 
-<https://github.com/toa-sa/toa-max-macos/releases/latest>
+---
 
-نزّل ملف `TOA-Max-1.5-macOS.zip`، وفكّه، ثم افتح التطبيق. إن ظهر تحذير Gatekeeper، اتبع «إن ظهر تحذير عند الفتح» أدناه.
+## What it does
 
-## ما يفعله
+- **Five platforms in one window** — YouTube (`watch`, `Shorts`, `youtu.be`), X, Facebook (public videos and Reels), Instagram, and TikTok (videos **and** photo posts).
+- **TikTok without a watermark** — video formats come from TikTok's clean playback streams (`play_addr`), and photo posts are read from the post's own `imagePost.images[].imageURL` entries.
+- **TikTok photo posts as one job** — every image downloads in order into one folder, `<title> [<id>] [TikTok]/01.jpg…NN.jpg`, with count-based progress (`12 of 35`).
+- **Four formats** — `Original-MKV` (best quality, plays in IINA), `Apple-MP4` (H.264 + AAC, QuickTime-friendly), `Max-MP4` (highest bitrate), `Audio-M4A` (audio only).
+- **Quality cap up to 8K** — max available, 8K, 4K, 2K, 1080p, 720p, 480p or 360p, applied to the video stream only so audio never fails.
+- **Parallel speeds** — balanced (4 fragments), fast (8) and turbo (16, uses `aria2c` when installed).
+- **Real progress** — live percentage, speed and ETA, cancel, retry, and automatic fallback when a site changes its formats.
+- **Queue, Library and Inspector** — follow active downloads, keep a local history, and review the link, format and destination before you start.
+- **Command palette (`⌘K`)** — every action from the keyboard.
+- **Quick capture** — paste-and-download with `⌥⌘V`, drop a link on the window, or use the menu-bar popover.
+- **Three themes** — automatic, light and charcoal, following the system appearance or fixed in Settings.
+- **Arabic-first RTL interface** in the TOA identity (Cairo, IBM Plex, Montserrat).
 
-- لصق رابط من YouTube (`watch` أو `Shorts` أو `youtu.be`)، أو منشور من X، أو فيديو عام من Facebook.
-- التحقق من الرابط وعرض العنوان والقناة والصورة المصغّرة والجودات المتاحة.
-- أربع صيغ: Original-MKV، Apple-MP4، Max-MP4، وصوت M4A.
-- حدّ أعلى للجودة (حتى 8K) وسرعات متوازية (4/8/16 جزءًا).
-- شريط تقدم حقيقي، إلغاء، إعادة المحاولة، ومكتبة محفوظة محليًا.
-- الحفظ في `~/Movies/YouTube Downloads` (قابل للتغيير من الإعدادات).
+More detail: [docs/features.md](docs/features.md)
 
-## التصميم
+## Requirements
 
-- الألوان معرّفة في `Sources/ToaColor.swift`، وتتبع الوضع الفاتح والداكن تلقائيًا.
-- الخط العربي Cairo (SIL OFL) — الرخصة في `Resources/Fonts/Cairo-OFL.txt`.
-- شعار التطبيق يُستخدم كما هو، دون إعادة رسم أو تلوين.
-- شاشة الانتظار: الشعار يتنفس، وخط ذهبي يرسمه من اليمين، وقوسان ذهبيان يدوران حوله، والنسبة بالأرقام العربية.
+| | |
+|---|---|
+| macOS | **14 Sonoma or later** (Apple Silicon or Intel) |
+| Build tools | Xcode Command Line Tools (`xcode-select --install`) |
+| Runtime tools | `yt-dlp`, `ffmpeg` (includes `ffprobe`), `deno` — `brew install yt-dlp ffmpeg deno` |
+| Optional | `aria2c` for turbo speed — `brew install aria2` |
 
-## المتطلبات والبناء
+`yt-dlp` tracks the platforms, so keep it fresh: `brew upgrade yt-dlp ffmpeg deno`.
 
-```sh
-brew install yt-dlp ffmpeg deno
-./build.sh
-open "build/TOA Max.app"
-```
+## Install
 
-`aria2c` اختياري لوضع «توربو»: `brew install aria2`.
+### Option A — download the app
 
-يتطلب Xcode (أدوات سطر الأوامر). لا ينزّل البناء أي شيء من الشبكة.
+Get the latest `TOA-Max-<version>-macOS.zip` from [Releases](https://github.com/toa-sa/toa-max-macos/releases/latest), unzip it, and open **TOA Max**. Install the runtime tools first with `brew install yt-dlp ffmpeg deno`.
 
-### إن ظهر تحذير عند الفتح
-
-التطبيق موقّع توقيعًا محليًا (ad-hoc) لا بشهادة Apple، لذلك قد يمنعه Gatekeeper عند أول فتح:
-
-> “TOA Max” cannot be opened because the developer cannot be verified.
-
-هذا متوقع لأي تطبيق يُبنى محليًا. اختر أحد الحلّين:
-
-**1) من Finder (الأسهل)**
-
-1. افتح مجلد التطبيق، ثم انقر عليه بالزر الأيمن (أو Control + نقر).
-2. اختر **Open**.
-3. اضغط **Open** مرة أخرى في نافذة التأكيد.
-
-بعدها يُفتح التطبيق عاديًا في المرات القادمة.
-
-**2) من Terminal**
-
-```sh
-xattr -dr com.apple.quarantine "build/TOA Max.app"
-open "build/TOA Max.app"
-```
-
-إذا نقلت التطبيق إلى مجلد التطبيقات، استخدم المسار الجديد:
+The app is ad-hoc signed (not notarised), so Gatekeeper may stop the first launch with *"TOA Max cannot be opened because the developer cannot be verified."* Either right-click the app → **Open** → **Open**, or clear the quarantine flag:
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/TOA Max.app"
 ```
 
-لا تحمّل نسخة من مصدر غير هذا المستودع، ولا تُعطّل Gatekeeper للنظام كله.
-
-## الخصوصية
-
-يعمل محليًا بالكامل: لا حسابات، لا تتبّع، ولا تحليلات. الاتصالات فقط إلى مواقع
-المنصات الأربع (جلب الفيديو)، وإلى fxtwitter لبيانات منشورات X العامة، وإلى npm
-عند حاجة `yt-dlp` لمكوّناته الرسمية EJS.
-
-### المنصات
-
-| المنصة | الحالة |
-| --- | --- |
-| YouTube | مدعوم بالكامل |
-| X (تويتر) | مدعوم للمنشورات العامة |
-| Facebook | مدعوم للفيديوهات العامة وReels العامة |
-| Instagram | مدعوم عبر جلسة تسجيل دخولك في متصفحك (Chrome أو Safari أو Edge أو Firefox) |
-
-الروابط الخاصة أو المحمية تحتاج تسجيل دخول، ولا يطلبها التطبيق.
-
-**X:** يقرأ التطبيق بيانات منشور X عبر واجهة fxtwitter العامة، ثم ينزّل الفيديو
-مباشرة من خوادم X. لا يحتاج تسجيل دخول ولا كوكيز، لذلك لا يطلب أي إذن من macOS.
-
-**Instagram:** يمرّر التطبيق كوكيز جلستك من متصفحك إلى `yt-dlp` وقت التنزيل فقط
-(`--cookies-from-browser`). لا يخزّنها ولا يرسلها لأي جهة، وقد يطلب macOS إذن
-Keychain أو Full Disk Access أول مرة. لإيقاف ذلك: سجّل الخروج من إنستقرام في متصفحك،
-أو استخدم متصفحًا بلا تسجيل دخول.
-
-نزّل فقط ما تملكه أو لديك إذن بتنزيله.
-
-## الرخصة
-
-MIT — انظر `LICENSE` و`NOTICE`.
-
-واجهة ماك مبنية على العمل الأصلي المذكور أعلاه، بموجب رخصة MIT.
-
-يعتمد كذلك على أدوات مفتوحة المصدر: yt-dlp (Unlicense)، FFmpeg (LGPL/GPL)، Cairo (OFL).
-
-## المظهر والهوية
-
-- المظهر: تلقائي / فاتح / فحمي، من الإعدادات أو قائمة «المظهر».
-- السطوح: صفحة `#F2F3EF`، محتوى `#FAFAF7`، أخضر `#0D3B2E`، ذهبي `#C79A2E`، Cairo للعربي وMontserrat للأرقام.
-- شعار TOA Digital الرسمي في الشريط الجانبي والحالة الفاضية والإعدادات، بلا تعديل.
-
-## تحديث الأدوات (مهم للاستمرارية)
+### Option B — build from source
 
 ```sh
-brew upgrade yt-dlp ffmpeg deno
+brew install yt-dlp ffmpeg deno
+git clone https://github.com/toa-sa/toa-max-macos.git
+cd toa-max-macos
+./build.sh
+open "build/TOA Max.app"
 ```
 
-yt-dlp يحدّث مستخرجات المنصات باستمرار. التطبيق يعيد المحاولة تلقائيًا بصيغة بديلة
-إذا اختفت صيغة من الموقع، ويعرض سبب التعذّر بالعربي عندما يتوقف كل شيء.
+`build.sh` compiles `Sources/*.swift` with `swiftc`, copies the fonts and icons, writes `Info.plist` and ad-hoc signs the bundle. It downloads nothing from the network.
 
-## الحذف
+Step-by-step instructions, Gatekeeper details and troubleshooting: [docs/install.md](docs/install.md)
 
-لكل صف زر حذف ظاهر. يخيّرك بين نقل الملف إلى سلة المهملات أو إزالة السجل فقط.
+## Platforms
+
+| Platform | Status | How it works |
+|---|---|---|
+| YouTube | Supported — videos, Shorts, `youtu.be` links | `yt-dlp` |
+| X (Twitter) | Supported — public video posts | Post metadata from the public `fxtwitter` API, then video from X's own CDN |
+| Facebook | Supported — public videos, Reels, share links | `yt-dlp` |
+| Instagram | Supported — posts visible to your logged-in browser session | `yt-dlp` with cookies passed from your browser (`--cookies-from-browser`) |
+| TikTok | Supported — videos **and** photo posts | Videos via `yt-dlp`; photo posts via the native `TikTokService` (reads the public post page, no login) |
+
+Private or login-protected links are not fetched without a session; the app never asks for an account of its own.
+
+## How it works
+
+1. `LinkParser` recognises the platform, strips tracking parameters and canonicalises the URL (short TikTok links such as `vm.tiktok.com/…` are resolved first).
+2. The app inspects the link and shows title, author, thumbnail, duration and available heights.
+3. You choose a format, quality cap and speed, then `DownloadRunner` calls `yt-dlp` with the matching arguments and parses its progress output.
+4. TikTok photo posts take a separate path: the public post page is fetched, the rehydration JSON is parsed for the ordered image URLs, and each image is saved as `01.jpg…NN.jpg` inside `<title> [<id>] [TikTok]/`.
+
+Architecture, file map and platform-specific paths: [docs/architecture.md](docs/architecture.md)
+
+## Privacy
+
+TOA Max works locally. **No accounts, no analytics, no tracking, no app server.** The only network connections are:
+
+- **The platform itself**, to fetch the video or post metadata and media — including TikTok's CDN for photo-post images and X's CDN for X videos.
+- **`api.fxtwitter.com`**, to read public X post metadata (so X needs no login or cookies).
+- **npm**, only if `yt-dlp` asks for its official EJS component (`--remote-components ejs:npm`).
+- **Your browser's Instagram session cookies**, passed to `yt-dlp` at download time only (`--cookies-from-browser`). They are not stored or sent anywhere else; macOS may ask for Keychain or Full Disk Access the first time.
+
+Download history (`~/Library/Application Support/YouTubeMax/history.json`) and settings stay on your Mac. Download only what you own or have permission to download.
+
+## Credits
+
+- [ikhd/youtube-max-downloader](https://github.com/ikhd/youtube-max-downloader) by **Khalid (ikhd)** — the original macOS downloader and the MIT foundation this app is built on.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — the download engine (Unlicense).
+- [FFmpeg](https://ffmpeg.org) — merging, remuxing and audio extraction (LGPL/GPL).
+- [Cairo](https://github.com/googlefonts/cairo) and [IBM Plex](https://github.com/IBM/plex) — SIL Open Font License 1.1; [Montserrat](https://github.com/JulietaUla/Montserrat) — SIL Open Font License 1.1 (licences in `Resources/Fonts/`).
+- [fxtwitter](https://github.com/FixTweet/FxTwitter) — public X post metadata API.
+
+## License
+
+[MIT](LICENSE) · see also [NOTICE](NOTICE). TOA Max is not affiliated with TikTok, YouTube, X or Meta; all platform names are trademarks of their owners.

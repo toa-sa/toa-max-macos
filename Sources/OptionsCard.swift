@@ -23,10 +23,14 @@ struct InspectorView: View {
                         meta(info)
                         goldLine
                         if isNew {
-                            formats
-                            if !model.profile.isAudio {
-                                quality
-                                speed
+                            if info.imageCount != nil {
+                                galleryNote
+                            } else {
+                                formats
+                                if !model.profile.isAudio {
+                                    quality
+                                    speed
+                                }
                             }
                         } else if let job = selectedJob {
                             jobSummary(job)
@@ -220,12 +224,32 @@ struct InspectorView: View {
         }
     }
 
+    private var galleryNote: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 10))
+            Text("الصور تُحفظ بجودتها الأصلية، مرقّمة بالترتيب.")
+                .font(TOAFont.font(9.5))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(ToaCharcoal.textSecondary)
+        .padding(.horizontal, 9)
+        .frame(minHeight: 28)
+        .background(ToaCharcoal.background.opacity(0.55), in: .rect(cornerRadius: 6))
+    }
+
     private func jobSummary(_ job: DownloadJob) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             label("الإعدادات")
-            summaryRow("الصيغة", job.profile.name)
-            summaryRow("الجودة", job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
-            summaryRow("السرعة", job.speed.title)
+            if job.isGallery == true {
+                summaryRow("النوع", "صور")
+                summaryRow("العدد", "\(job.mediaCount ?? job.video.imageCount ?? job.doneCount ?? 0)")
+            } else {
+                summaryRow("الصيغة", job.profile.name)
+                summaryRow("الجودة", job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
+                summaryRow("السرعة", job.speed.title)
+            }
             if let finished = job.finishedAt {
                 summaryRow("التاريخ", finished.toaStamp)
             }

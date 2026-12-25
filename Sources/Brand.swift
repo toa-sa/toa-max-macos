@@ -36,23 +36,15 @@ enum TOAFont {
         ToaFont.cairo(size, weight.cairo)
     }
 
-    /// Product reading text and descriptions: IBM Plex Sans Arabic.
-    static func body(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
-        ToaFont.plex(size, weight.plex)
-    }
-
     /// Latin text and standalone numbers use Montserrat (identity rule).
     static func latin(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
         ToaFont.montserrat(size, weight.cairo)
     }
 
-    static func num(_ size: CGFloat, _ weight: Weight = .medium) -> Font { latin(size, weight) }
-
     static let display = ToaFont.cairo(30, .bold)
     static let h1 = ToaFont.cairo(25, .bold)
     static let h2 = ToaFont.cairo(19, .bold)
     static let h3 = ToaFont.cairo(15, .semibold)
-    static let body = ToaFont.plex(14)
     static let bodyLarge = ToaFont.plex(15)
     static let small = ToaFont.plex(12.5)
     static let caption = ToaFont.plex(12.5)
@@ -147,77 +139,6 @@ struct TOASymbol: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
-    }
-}
-
-/// macOS 27 glass surface. Liquid Glass when the SDK/OS supports it,
-/// otherwise the same shape with the approved material.
-struct GlassCard: ViewModifier {
-    var radius: CGFloat = 18
-    var tint: Color? = nil
-    var interactive = false
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            let glass: Glass = tint.map { .regular.tint($0) } ?? .regular
-            content
-                .background(ToaCharcoal.surface.opacity(0.62), in: .rect(cornerRadius: radius))
-                .glassEffect(interactive ? glass.interactive() : glass, in: .rect(cornerRadius: radius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: radius)
-                        .strokeBorder(ToaCharcoal.border, lineWidth: 1)
-                }
-                .shadow(color: scheme == .dark ? .black.opacity(0.25) : .black.opacity(0.05),
-                        radius: 10, y: 4)
-        } else {
-            content
-                .background(.regularMaterial, in: .rect(cornerRadius: radius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: radius)
-                        .strokeBorder(ToaCharcoal.border, lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
-        }
-    }
-}
-
-extension View {
-    func glassCard(radius: CGFloat = 18, tint: Color? = nil, interactive: Bool = false) -> some View {
-        modifier(GlassCard(radius: radius, tint: tint, interactive: interactive))
-    }
-}
-
-/// TOA selected state: gold text on UI green.
-struct TOASelectPill: View {
-    let title: String
-    var icon: String? = nil
-    let isOn: Bool
-    var action: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let icon {
-                    Image(systemName: icon).font(.system(size: 10, weight: .semibold))
-                }
-                Text(title).font(TOAFont.font(11, isOn ? .semibold : .medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(isOn ? ToaColor.Gold.s200 : ToaCharcoal.textSecondary)
-            .padding(.horizontal, 9)
-            .frame(minHeight: 28)
-            .background(
-                Capsule().fill(isOn ? (scheme == .dark ? ToaColor.Green.s800 : ToaColor.brandUiGreen)
-                                     : ToaCharcoal.surface.opacity(0.55))
-            )
-            .overlay {
-                Capsule().strokeBorder(isOn ? .clear : ToaCharcoal.border, lineWidth: 1)
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 

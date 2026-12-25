@@ -70,15 +70,14 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
-    @SceneStorage("sidebar.visible") private var sidebarVisible = true
     @State private var section: SidebarSection = .queue
     @State private var dropTarget = false
 
     var body: some View {
         @Bindable var model = model
         NavigationSplitView(columnVisibility: Binding(
-            get: { sidebarVisible ? .all : .detailOnly },
-            set: { sidebarVisible = ($0 != .detailOnly) }
+            get: { model.sidebarVisible ? .all : .detailOnly },
+            set: { model.sidebarVisible = ($0 != .detailOnly) }
         )) {
             SidebarView(section: $section)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 280)
@@ -155,8 +154,6 @@ struct RootView: View {
         }
     }
 
-    @State private var libraryQuery = ""
-
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
         _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -176,24 +173,6 @@ struct RootView: View {
             }
         }
         return true
-    }
-}
-
-// MARK: - Toolbar paste field
-
-struct PasteField: View {
-    @Environment(AppModel.self) private var model
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        @Bindable var model = model
-        TextField("الصق رابط الفيديو", text: $model.urlText)
-            .textFieldStyle(.roundedBorder)
-            .font(.system(size: 11.5))
-            .environment(\.layoutDirection, .leftToRight)
-            .focused($focused)
-            .onSubmit { Task { await model.inspect() } }
-            .frame(width: 300)
     }
 }
 
@@ -357,6 +336,10 @@ struct AppCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Button(model.sidebarVisible ? "إخفاء الشريط الجانبي" : "إظهار الشريط الجانبي") {
+                model.sidebarVisible.toggle()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option])
             Button("التنزيلات") { NotificationCenter.default.post(name: .openQueue, object: nil) }
                 .keyboardShortcut("1", modifiers: .command)
             Button("المكتبة") { NotificationCenter.default.post(name: .openLibrary, object: nil) }

@@ -1,9 +1,9 @@
-YouTube Max — macOS
-===================
+TOA Max — macOS
+===============
 
-This macOS interface is a derivative work of:
+This macOS app is a derivative work of:
 
-    yt-dlp/youtube-max-downloader  →  https://github.com/ikhd/youtube-max-downloader
+    youtube-max-downloader  →  https://github.com/ikhd/youtube-max-downloader
     Copyright (c) 2026 ikhd — MIT License
 
 The original project supplied the macOS downloader script and the Windows trial.
@@ -12,6 +12,21 @@ command-line foundation (yt-dlp + FFmpeg).
 
 Third-party components:
 
-    yt-dlp     — Unlicense
-    FFmpeg     — LGPL / GPL (as built)
-    Cairo font — SIL Open Font License 1.1 (Resources/Fonts/Cairo-OFL.txt)
+    yt-dlp          — Unlicense
+    FFmpeg          — LGPL / GPL (as built)
+    fxtwitter       — public X post metadata API (FixTweet)
+    Cairo font      — SIL Open Font License 1.1 (Resources/Fonts/Cairo-OFL.txt)
+    IBM Plex fonts  — SIL Open Font License 1.1 (Resources/Fonts/IBMPlex*-OFL.txt)
+    Montserrat font — SIL Open Font License 1.1 (Resources/Fonts/Montserrat-OFL.txt)
+
+Platforms and trademarks:
+
+    TOA Max is not affiliated with, endorsed by, or sponsored by TikTok, YouTube,
+    X (Twitter), Meta (Facebook, Instagram), or any other platform. Platform
+    names and logos are trademarks of their respective owners.
+
+    The app downloads publicly available media only, using the same public pages
+    and endpoints a browser uses (including TikTok public post pages and images
+    from TikTok's CDN). You are responsible for downloading only content you own
+    or have permission to download, and for following each platform's terms of
+    service.

@@ -153,12 +153,7 @@ struct QueueView: View {
 
             if model.isInspecting {
                 Section {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("جارٍ قراءة بيانات الفيديو…")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
+                    TOALoaderMini(label: "جارٍ قراءة بيانات الفيديو…")
                 }
             } else if let error = model.inspectError {
                 Section {
@@ -173,7 +168,7 @@ struct QueueView: View {
             }
 
             if filter != .active && !doneJobs.isEmpty {
-                ForEach(doneJobs.prefix(filter == .all ? 100 : 100)) { job in
+                ForEach(doneJobs.prefix(200)) { job in
                     QueueRow(job: job) { pendingDelete = $0 }
                         .listRowBackground(model.selectedJobID == job.id ? ToaColor.brandGold.opacity(0.13) : Color.clear)
                         .contextMenu { rowMenu(job) }
@@ -273,10 +268,22 @@ struct QueueRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 76, alignment: .leading)
 
-            Text(job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
-                .font(.system(size: 9.5))
-                .foregroundStyle(.secondary)
-                .frame(width: 42, alignment: .leading)
+            if job.isGallery == true {
+                Text("صور ×\(job.mediaCount ?? job.video.imageCount ?? job.doneCount ?? 0)")
+                    .font(TOAFont.font(8.5, .semibold))
+                    .foregroundStyle(ToaColor.brandGoldInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 4)
+                    .frame(height: 16)
+                    .background(ToaColor.brandGold.opacity(0.14), in: .capsule)
+                    .frame(width: 42, alignment: .leading)
+            } else {
+                Text(job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 42, alignment: .leading)
+            }
 
             if job.isActive {
                 Text("\(Int(job.progress * 100))%")
@@ -338,7 +345,7 @@ struct EmptyState: View {
                     .font(.title2.weight(.semibold))
             }
         } description: {
-            Text("يوتيوب، إكس، فيسبوك، إنستقرام — أو أفلت الرابط على النافذة.")
+            Text("يوتيوب، إكس، فيسبوك، إنستقرام، تيك توك — أو أفلت الرابط على النافذة.")
         } actions: {
             HStack(spacing: 8) {
                 TextField("الصق رابط الفيديو", text: $model.urlText)
@@ -405,6 +412,7 @@ struct Thumbnail: View {
         case .x: "at"
         case .facebook: "video"
         case .instagram: "camera"
+        case .tiktok: "music.note"
         }
     }
 }
@@ -427,6 +435,7 @@ struct PlatformBadge: View {
         case .x: ToaCharcoal.textPrimary
         case .facebook: Color(red: 0.09, green: 0.36, blue: 0.75)
         case .instagram: Color(red: 0.60, green: 0.24, blue: 0.55)
+        case .tiktok: Color(red: 0.15, green: 0.15, blue: 0.17)
         }
     }
 }

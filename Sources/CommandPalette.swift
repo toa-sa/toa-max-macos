@@ -21,7 +21,7 @@ struct CommandPaletteView: View {
             .init(title: "لصق وتنزيل", subtitle: "من الحافظة", symbol: "doc.on.clipboard", shortcut: "⌘V") {
                 model.pasteFromClipboard()
             },
-            .init(title: "تنزيل بصيغة", subtitle: "\(model.profile.name) · \(model.quality.label)", symbol: "arrow.down.to.line.compact", shortcut: "⌘↩") {
+            .init(title: "تنزيل بصيغة", subtitle: gallerySubtitle, symbol: "arrow.down.to.line.compact", shortcut: "⌘↩") {
                 model.enqueue()
             },
             .init(title: "فتح مجلد التنزيلات", subtitle: nil, symbol: "folder", shortcut: "⌘⇧F") {
@@ -46,6 +46,13 @@ struct CommandPaletteView: View {
                 NSApp.activate(ignoringOtherApps: true)
             }
         ]
+    }
+
+    private var gallerySubtitle: String {
+        if let count = model.info?.imageCount {
+            return "تنزيل \(count) صور"
+        }
+        return "\(model.profile.name) · \(model.quality.label)"
     }
 
     private var filtered: [PaletteAction] {

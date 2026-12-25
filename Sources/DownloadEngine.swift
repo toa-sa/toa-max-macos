@@ -6,6 +6,7 @@ struct DownloadUpdate: Sendable {
     var progress: Double?
     var detail: String?
     var outputPath: String?
+    var doneCount: Int? = nil
 }
 
 
@@ -92,6 +93,65 @@ enum Metadata {
                 platform: .x
             )
         }
+        if link.platform == .tiktok {
+            if link.isPhotoPost {
+                return try await tiktokAlbum(link: link)
+            }
+            let ytdlpResult: Result<VideoInfo, Error>
+            do {
+                ytdlpResult = .success(try await fetchWithYTDLP(link: link))
+            } catch {
+                ytdlpResult = .failure(error)
+            }
+            switch ytdlpResult {
+            case .success(let info):
+                if !info.heights.isEmpty { return info }
+                // yt-dlp reports a photo post as an audio-only item; the page
+                // payload is where the ordered images live.
+                do {
+                    return try await tiktokAlbum(link: link)
+                } catch let error as TikTokError {
+                    switch error {
+                    case .challenge, .unavailable: throw error
+                    case .noMedia: throw EngineError.notAVideo
+                    }
+                }
+            case .failure(let ytdlpError):
+                do {
+                    return try await tiktokAlbum(link: link)
+                } catch let error as TikTokError {
+                    switch error {
+                    case .challenge, .unavailable: throw error
+                    case .noMedia: throw ytdlpError
+                    }
+                } catch {
+                    throw ytdlpError
+                }
+            }
+        }
+        return try await fetchWithYTDLP(link: link)
+    }
+
+    /// TikTok photo post (including a `/video/` link that is actually a slideshow,
+    /// and short links that resolve to one).
+    private static func tiktokAlbum(link: ParsedLink) async throws -> VideoInfo {
+        let post = try await TikTokService.fetch(link: link)
+        guard !post.images.isEmpty else { throw TikTokError.noMedia }
+        return VideoInfo(
+            id: post.id,
+            title: post.title,
+            channel: post.author,
+            duration: post.duration,
+            thumbnail: post.cover,
+            viewCount: post.viewCount,
+            heights: [],
+            pageURL: post.canonicalURL,
+            platform: .tiktok,
+            imageCount: post.images.count
+        )
+    }
+
+    private static func fetchWithYTDLP(link: ParsedLink) async throws -> VideoInfo {
         guard let ytdlp = Tools.find("yt-dlp") else { throw EngineError.missingTool("yt-dlp") }
         let url = link.url.absoluteString
         var args = ["--ignore-config", "--no-playlist", "--no-warnings", "--skip-download",
@@ -103,7 +163,7 @@ enum Metadata {
             timeout: 120
         )
         guard output.status == 0 else {
-            throw EngineError.failed(processMessage(output.stderr))
+            throw EngineError.failed(processMessage(output.stderr, platform: link.platform))
         }
         guard let data = output.stdout.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -151,8 +211,47 @@ enum Metadata {
         )
     }
 
-    static func processMessage(_ stderr: String) -> String {
+    static func processMessage(_ stderr: String, platform: Platform? = nil) -> String {
         let lower = stderr.lowercased()
+        if platform == .tiktok {
+            // Match TikTok-specific phrases only: generic tool/path/SSL errors
+            // (e.g. a temp-directory path containing "private", `ffmpeg not found`,
+            // `CERTIFICATE_VERIFY_FAILED`) must fall through to the generic Arabic line.
+            let isCertificateError = lower.contains("certificate") || lower.contains("ssl") || lower.contains("tls")
+            let isChallenge = lower.contains("captcha")
+                || lower.contains("challenge")
+                || lower.contains("login required")
+                || lower.contains("empty media response")
+                || lower.contains("verify to continue")
+                || lower.contains("please verify")
+                || lower.contains("verification required")
+                || (lower.contains("verify") && !isCertificateError)
+            if isChallenge {
+                return "تيك توك عرض تحققًا — أعد المحاولة بعد دقيقة."
+            }
+            let isUnavailable = lower.contains("10204")
+                || lower.contains("10216")
+                || lower.contains("is private")
+                || lower.contains("private video")
+                || lower.contains("private account")
+                || lower.contains("private post")
+                || lower.contains("post not found")
+                || lower.contains("video not found")
+                || lower.contains("unable to find video")
+                || lower.contains("unable to find post")
+                || lower.contains("post is unavailable")
+                || lower.contains("post unavailable")
+                || lower.contains("video is unavailable")
+                || lower.contains("video unavailable")
+                || lower.contains("has been removed")
+            if isUnavailable {
+                return "هذا المنشور غير متاح أو خاص."
+            }
+            if lower.contains("unsupported url") {
+                return "هذا الرابط غير مدعوم من تيك توك. الصق رابط منشور فيديو أو صور."
+            }
+            return "تعذّر تنزيل منشور تيك توك. أعد المحاولة بعد قليل."
+        }
         if lower.contains("cookies database") || lower.contains("could not find") && lower.contains("cookies") {
             return "لم يجد التطبيق جلسة تسجيل دخول في المتصفح. افتح Chrome وتأكد أنك مسجّل الدخول في إنستقرام، ثم إعادة المحاولة."
         }
@@ -174,10 +273,18 @@ struct ProcessOutput: Sendable {
 }
 
 enum ProcessRunner {
-    static func run(_ path: String, _ args: [String], timeout: TimeInterval) async throws -> ProcessOutput {
+    static func run(
+        _ path: String,
+        _ args: [String],
+        timeout: TimeInterval,
+        directory: URL? = nil
+    ) async throws -> ProcessOutput {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = args
+        if let directory {
+            process.currentDirectoryURL = directory
+        }
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
         process.environment = env
@@ -227,6 +334,7 @@ final class DownloadRunner: @unchecked Sendable {
     private let onUpdate: @Sendable (DownloadUpdate) -> Void
     private let lock = NSLock()
     private var process: Process?
+    private var imageTask: URLSessionDataTask?
     private var cancelled = false
 
     init(job: DownloadJob, folder: URL, onUpdate: @escaping @Sendable (DownloadUpdate) -> Void) {
@@ -239,8 +347,16 @@ final class DownloadRunner: @unchecked Sendable {
         lock.lock()
         cancelled = true
         let running = process
+        let task = imageTask
         lock.unlock()
         running?.terminate()
+        task?.cancel()
+    }
+
+    private func isCancelled() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
     }
 
     func start() {
@@ -257,6 +373,11 @@ final class DownloadRunner: @unchecked Sendable {
         let emit = emitIn
         func send(_ state: DownloadJob.State, _ progress: Double? = nil, _ detail: String? = nil, _ path: String? = nil) {
             emit(DownloadUpdate(id: job.id, state: state, progress: progress, detail: detail, outputPath: path))
+        }
+
+        if job.video.imageCount != nil {
+            await runGallery(job: job, folder: folder, emit: emit)
+            return
         }
 
         guard let ytdlp = Tools.find("yt-dlp") else {
@@ -297,7 +418,7 @@ final class DownloadRunner: @unchecked Sendable {
             let wrapped: @Sendable (DownloadJob.State, Double?, String?, String?) -> Void = { state, progress, detail, path in
                 emit(DownloadUpdate(id: job.id, state: state, progress: progress, detail: detail, outputPath: path))
             }
-            let result = await run(ytdlp: ytdlp, args: args, emit: wrapped)
+            let result = await run(ytdlp: ytdlp, args: args, platform: job.video.resolvedPlatform, emit: wrapped)
 
             if result.cancelled {
                 send(.cancelled, nil, "أُلغي التنزيل")
@@ -329,6 +450,169 @@ final class DownloadRunner: @unchecked Sendable {
         }
     }
 
+    // MARK: - TikTok photo albums
+
+    static func galleryDetail(done: Int, total: Int) -> String {
+        "تم تنزيل \(done) من \(total) صورة"
+    }
+
+    static func galleryFailure(done: Int, total: Int) -> String {
+        "نُزّلت \(done) من \(total) صورة"
+    }
+
+    static func galleryProgress(done: Int, total: Int) -> Double {
+        guard total > 0 else { return 0 }
+        return min(1, max(0, Double(done) / Double(total)))
+    }
+
+    static func galleryComplete(done: Int, total: Int) -> Bool {
+        total > 0 && done == total
+    }
+
+    /// Downloads a TikTok photo post as one folder of ordered images (`01.jpg…NN.jpg`).
+    /// Signed CDN URLs expire (~48h), so the post is fetched again at download start and
+    /// only the folder path is reported back to the app (never the CDN URLs).
+    private func runGallery(job: DownloadJob, folder: URL, emit: @escaping @Sendable (DownloadUpdate) -> Void) async {
+        func send(
+            _ state: DownloadJob.State,
+            progress: Double? = nil,
+            detail: String? = nil,
+            path: String? = nil,
+            done: Int? = nil
+        ) {
+            emit(DownloadUpdate(id: job.id, state: state, progress: progress, detail: detail, outputPath: path, doneCount: done))
+        }
+
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        send(.preparing, progress: 0, detail: "تجهيز تنزيل الصور…", done: 0)
+
+        let raw = job.video.pageURL?.absoluteString
+            ?? "https://www.tiktok.com/@_/video/\(job.video.id)"
+        let fallbackURL = URL(string: "https://www.tiktok.com/@_/video/\(job.video.id)")!
+        let link = (try? LinkParser.parse(raw))
+            ?? ParsedLink(platform: .tiktok, url: fallbackURL, id: job.video.id)
+
+        let post: TikTokPost
+        do {
+            post = try await TikTokService.fetch(link: link)
+        } catch {
+            if isCancelled() {
+                send(.cancelled, progress: 0, detail: "أُلغي التنزيل", done: 0)
+                return
+            }
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            send(.failed(message), progress: 0, detail: "لم يكتمل", done: 0)
+            return
+        }
+
+        if isCancelled() {
+            send(.cancelled, progress: 0, detail: "أُلغي التنزيل", done: 0)
+            return
+        }
+
+        let images = post.images
+        let total = images.count
+        guard total > 0 else {
+            let message = TikTokError.noMedia.errorDescription ?? "لم نجد صورًا في منشور تيك توك هذا."
+            send(.failed(message), progress: 0, detail: "لم يكتمل", done: 0)
+            return
+        }
+
+        let albumFolder = folder.appendingPathComponent(
+            TikTokService.albumFolderName(title: job.video.title, id: job.video.id),
+            isDirectory: true
+        )
+        do {
+            try FileManager.default.createDirectory(at: albumFolder, withIntermediateDirectories: true)
+        } catch {
+            send(.failed("تعذّر إنشاء مجلد الصور في مجلد التنزيل."), progress: 0, detail: "لم يكتمل", done: 0)
+            return
+        }
+
+        let folderPath = albumFolder.path
+        var done = 0
+        for (offset, imageURL) in images.enumerated() {
+            if isCancelled() {
+                send(.cancelled, progress: Self.galleryProgress(done: done, total: total),
+                     detail: "أُلغي التنزيل", path: folderPath, done: done)
+                return
+            }
+            let fileName = TikTokService.imageFileName(index: offset + 1, ext: imageURL.pathExtension)
+            guard let data = await downloadImage(from: imageURL) else {
+                if isCancelled() {
+                    send(.cancelled, progress: Self.galleryProgress(done: done, total: total),
+                         detail: "أُلغي التنزيل", path: folderPath, done: done)
+                    return
+                }
+                continue
+            }
+            if isCancelled() {
+                send(.cancelled, progress: Self.galleryProgress(done: done, total: total),
+                     detail: "أُلغي التنزيل", path: folderPath, done: done)
+                return
+            }
+            let file = albumFolder.appendingPathComponent(fileName)
+            do {
+                try data.write(to: file, options: .atomic)
+            } catch {
+                continue
+            }
+            done += 1
+            send(.downloading,
+                 progress: Self.galleryProgress(done: done, total: total),
+                 detail: Self.galleryDetail(done: done, total: total),
+                 path: folderPath,
+                 done: done)
+        }
+
+        if Self.galleryComplete(done: done, total: total) {
+            send(.finished, progress: 1, detail: "اكتمل التنزيل", path: folderPath, done: done)
+        } else {
+            let message = Self.galleryFailure(done: done, total: total)
+            send(.failed(message),
+                 progress: Self.galleryProgress(done: done, total: total),
+                 detail: message,
+                 path: folderPath,
+                 done: done)
+        }
+    }
+
+    private func downloadImage(from url: URL) async -> Data? {
+        guard !isCancelled() else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 60
+        request.setValue("https://www.tiktok.com/", forHTTPHeaderField: "Referer")
+
+        let data: Data? = await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
+            let task = URLSession.shared.dataTask(with: request) { data, response, error in
+                guard error == nil, let data, !data.isEmpty,
+                      let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: data)
+            }
+            task.resume()
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                task.cancel()
+                return
+            }
+            imageTask = task
+            lock.unlock()
+        }
+        clearImageTask()
+        return data
+    }
+
+    private func clearImageTask() {
+        lock.lock()
+        imageTask = nil
+        lock.unlock()
+    }
+
     /// Sites move formats around. If the requested combination disappears,
     /// let yt-dlp pick the best complete file instead of failing the job.
     private func fallbackFormat(for job: DownloadJob) -> String {
@@ -349,7 +633,7 @@ final class DownloadRunner: @unchecked Sendable {
         let cancelled: Bool
     }
 
-    private func run(ytdlp: String, args: [String], emit: @escaping @Sendable (DownloadJob.State, Double?, String?, String?) -> Void) async -> AttemptResult {
+    private func run(ytdlp: String, args: [String], platform: Platform, emit: @escaping @Sendable (DownloadJob.State, Double?, String?, String?) -> Void) async -> AttemptResult {
         let handle = Process()
         handle.executableURL = URL(fileURLWithPath: ytdlp)
         handle.arguments = args
@@ -372,7 +656,7 @@ final class DownloadRunner: @unchecked Sendable {
             return AttemptResult(status: -1, error: error.localizedDescription, path: nil, cancelled: false)
         }
 
-        let emitter = UpdateEmitter(send: emit)
+        let emitter = UpdateEmitter(send: emit, platform: platform)
         let outTask = Task.detached(priority: .utility) {
             do {
                 for try await line in outPipe.fileHandleForReading.bytes.lines {
@@ -492,13 +776,15 @@ final class DownloadRunner: @unchecked Sendable {
 
 private actor UpdateEmitter {
     private let send: @Sendable (DownloadJob.State, Double?, String?, String?) -> Void
+    private let platform: Platform?
     private(set) var lastError: String?
     private(set) var finalPath: String?
     private var lastPercent = -1.0
     private var lastStage = ""
 
-    init(send: @escaping @Sendable (DownloadJob.State, Double?, String?, String?) -> Void) {
+    init(send: @escaping @Sendable (DownloadJob.State, Double?, String?, String?) -> Void, platform: Platform? = nil) {
         self.send = send
+        self.platform = platform
     }
 
     func handle(line raw: String) async {
@@ -531,7 +817,7 @@ private actor UpdateEmitter {
             return
         }
         if line.hasPrefix("ERROR:") {
-            lastError = Metadata.processMessage(line)
+            lastError = Metadata.processMessage(line, platform: platform)
         }
     }
 

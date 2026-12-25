@@ -16,24 +16,6 @@ enum MediaProfile: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var title: String {
-        switch self {
-        case .originalMKV: "MKV · أعلى جودة أصلية"
-        case .appleMP4: "MP4 · متوافق مع QuickTime"
-        case .maxMP4: "MP4 · أعلى جودة متاحة"
-        case .audioM4A: "صوت فقط · M4A"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .originalMKV: "يحفظ ترميز المصدر كما هو، والأنسب لمشغل IINA."
-        case .appleMP4: "H.264 وAAC، يفتح على كل أجهزة Apple لكن قد يحدّ الجودة."
-        case .maxMP4: "أفضل ترميز متاح داخل MP4، قد لا يعمل على QuickTime."
-        case .audioM4A: "يستخرج الصوت فقط ويحوّله إلى AAC عند الحاجة."
-        }
-    }
-
     var symbol: String {
         switch self {
         case .originalMKV: "film.stack"
@@ -43,29 +25,12 @@ enum MediaProfile: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var shortTitle: String {
-        switch self {
-        case .originalMKV: "MKV · أصلي"
-        case .appleMP4: "MP4 · متوافق"
-        case .maxMP4: "MP4 · أقصى"
-        case .audioM4A: "M4A · صوت"
-        }
-    }
-
     var shortHint: String {
         switch self {
         case .originalMKV: "أفضل جودة · IINA"
         case .appleMP4: "H.264 · QuickTime"
         case .maxMP4: "أعلى ترميز"
         case .audioM4A: "صوت فقط"
-        }
-    }
-
-    var fileExtension: String {
-        switch self {
-        case .audioM4A: "m4a"
-        case .originalMKV: "mkv"
-        case .appleMP4, .maxMP4: "mp4"
         }
     }
 
@@ -136,7 +101,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
 }
 
 enum Platform: String, Codable, Sendable, CaseIterable {
-    case youtube, x, facebook, instagram
+    case youtube, x, facebook, instagram, tiktok
 
     var title: String {
         switch self {
@@ -144,6 +109,7 @@ enum Platform: String, Codable, Sendable, CaseIterable {
         case .x: "X"
         case .facebook: "Facebook"
         case .instagram: "Instagram"
+        case .tiktok: "TikTok"
         }
     }
 
@@ -153,6 +119,7 @@ enum Platform: String, Codable, Sendable, CaseIterable {
         case .x: "X"
         case .facebook: "FB"
         case .instagram: "IG"
+        case .tiktok: "TT"
         }
     }
 
@@ -162,6 +129,7 @@ enum Platform: String, Codable, Sendable, CaseIterable {
         case .x: "primary"
         case .facebook: "blue"
         case .instagram: "purple"
+        case .tiktok: "tiktok"
         }
     }
 }
@@ -176,6 +144,7 @@ struct VideoInfo: Identifiable, Equatable, Sendable, Codable {
     let heights: [Int]
     var pageURL: URL?
     var platform: Platform?
+    var imageCount: Int? = nil
 
     var resolvedPlatform: Platform { platform ?? .youtube }
 
@@ -199,6 +168,42 @@ struct DownloadJob: Identifiable, Equatable, Sendable, Codable {
     var outputPath: String?
     var startedAt = Date()
     var finishedAt: Date?
+    var isGallery: Bool? = nil
+    var mediaCount: Int? = nil
+    var doneCount: Int? = nil
+
+    init(
+        id: UUID = UUID(),
+        video: VideoInfo,
+        profile: MediaProfile,
+        quality: QualityCap,
+        speed: DownloadSpeed,
+        state: State = .queued,
+        progress: Double = 0,
+        detail: String = "",
+        outputPath: String? = nil,
+        startedAt: Date = Date(),
+        finishedAt: Date? = nil,
+        isGallery: Bool? = nil,
+        mediaCount: Int? = nil,
+        doneCount: Int? = nil
+    ) {
+        self.id = id
+        self.video = video
+        self.profile = profile
+        self.quality = quality
+        self.speed = speed
+        self.state = state
+        self.progress = progress
+        self.detail = detail
+        self.outputPath = outputPath
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+        let gallery = video.imageCount != nil
+        self.isGallery = isGallery ?? gallery
+        self.mediaCount = mediaCount ?? video.imageCount
+        self.doneCount = doneCount ?? (gallery ? 0 : nil)
+    }
 
     var isActive: Bool {
         switch state {
@@ -215,16 +220,24 @@ final class AppModel {
     var info: VideoInfo?
     var isInspecting = false
     var inspectError: String?
-    var profile: MediaProfile = .originalMKV
-    var quality: QualityCap = .maximum
-    var speed: DownloadSpeed = .fast
+    var profile: MediaProfile = .originalMKV {
+        didSet { UserDefaults.standard.set(profile.rawValue, forKey: "defaultProfile") }
+    }
+    var quality: QualityCap = .maximum {
+        didSet { UserDefaults.standard.set(quality.rawValue, forKey: "defaultQuality") }
+    }
+    var speed: DownloadSpeed = .fast {
+        didSet { UserDefaults.standard.set(speed.rawValue, forKey: "defaultSpeed") }
+    }
     var jobs: [DownloadJob] = []
     var toolsReady = false
     var toolsDetail = "جارٍ الفحص…"
     var downloadFolder: URL
     var toast: String?
     var showPalette = false
-    var sidebarVisible = true
+    var sidebarVisible = true {
+        didSet { UserDefaults.standard.set(sidebarVisible, forKey: "sidebarVisible") }
+    }
     var inspectorVisible = true
     var selectedJobID: UUID?
 
@@ -235,6 +248,19 @@ final class AppModel {
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
         downloadFolder = movies.appendingPathComponent("YouTube Downloads", isDirectory: true)
+        let defaults = UserDefaults.standard
+        if let raw = defaults.string(forKey: "defaultProfile"), let saved = MediaProfile(rawValue: raw) {
+            profile = saved
+        }
+        if let raw = defaults.object(forKey: "defaultQuality") as? Int, let saved = QualityCap(rawValue: raw) {
+            quality = saved
+        }
+        if let raw = defaults.object(forKey: "defaultSpeed") as? Int, let saved = DownloadSpeed(rawValue: raw) {
+            speed = saved
+        }
+        if defaults.object(forKey: "sidebarVisible") != nil {
+            sidebarVisible = defaults.bool(forKey: "sidebarVisible")
+        }
         loadHistory()
     }
 
@@ -317,6 +343,7 @@ final class AppModel {
         copy.progress = 0
         copy.detail = ""
         copy.outputPath = nil
+        copy.doneCount = copy.isGallery == true ? 0 : nil
         copy.startedAt = Date()
         copy.finishedAt = nil
         jobs.insert(copy, at: 0)
@@ -337,6 +364,7 @@ final class AppModel {
         if let p = update.progress { jobs[idx].progress = p }
         if let d = update.detail { jobs[idx].detail = d }
         if let path = update.outputPath { jobs[idx].outputPath = path }
+        if let done = update.doneCount { jobs[idx].doneCount = done }
 
         if !jobs[idx].isActive {
             jobs[idx].finishedAt = Date()
@@ -450,6 +478,8 @@ struct ParsedLink: Sendable {
     let platform: Platform
     let url: URL
     let id: String
+    var isPhotoPost: Bool = false
+    var needsResolution: Bool = false
 
     /// Instagram only serves media to a logged-in session, so the app passes the
     /// user's own browser cookies to yt-dlp. Nothing is stored or sent anywhere else.
@@ -464,7 +494,7 @@ enum LinkError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalid:
-            "الرابط غير صالح. الصق رابط منشور واحد من YouTube أو X أو Facebook أو Instagram."
+            "الرابط غير صالح. الصق رابط منشور واحد من YouTube أو X أو Facebook أو Instagram أو TikTok."
         case .unsupportedPlatform(let name):
             "\(name) يطلب تسجيل الدخول لكل المحتوى تقريبًا، ولا يدعمه التطبيق حاليًا."
         case .loginRequired(let platform):
@@ -512,6 +542,31 @@ enum LinkParser {
             return ParsedLink(platform: .instagram, url: url, id: code)
         }
 
+        if isTikTok(host) {
+            let parts = comps.path.split(separator: "/").map(String.init)
+
+            // Short share links (vm./vt. codes and tiktok.com/t/CODE) are resolved by yt-dlp itself.
+            if host == "vm.tiktok.com" || host == "vt.tiktok.com",
+               parts.count == 1, isTikTokCode(parts[0]),
+               let url = URL(string: "https://\(host)/\(parts[0])/") {
+                return ParsedLink(platform: .tiktok, url: url, id: parts[0], needsResolution: true)
+            }
+            if parts.count == 2, parts[0] == "t", isTikTokCode(parts[1]),
+               let url = URL(string: "https://\(host)/t/\(parts[1])/") {
+                return ParsedLink(platform: .tiktok, url: url, id: parts[1], needsResolution: true)
+            }
+            if let video = tiktokVideoOrPhotoID(host: host, path: comps.path),
+               let url = URL(string: "https://www.tiktok.com/\(video.user)/\(video.kind)/\(video.id)") {
+                return ParsedLink(platform: .tiktok, url: url, id: video.id,
+                                  isPhotoPost: video.kind == "photo")
+            }
+            if parts.count == 3, parts[0] == "share", parts[1] == "video", isTikTokID(parts[2]),
+               let url = URL(string: "https://www.tiktok.com/@_/video/\(parts[2])") {
+                return ParsedLink(platform: .tiktok, url: url, id: parts[2])
+            }
+            throw LinkError.invalid
+        }
+
         throw LinkError.invalid
     }
 
@@ -545,6 +600,36 @@ enum LinkParser {
 
     private static func isInstagram(_ host: String) -> Bool {
         host.hasSuffix("instagram.com") || host == "instagr.am"
+    }
+
+    static let tiktokHosts = [
+        "tiktok.com", "www.tiktok.com", "m.tiktok.com",
+        "tiktokv.com", "www.tiktokv.com", "vm.tiktok.com", "vt.tiktok.com",
+    ]
+
+    static func isTikTok(_ host: String) -> Bool {
+        tiktokHosts.contains(host)
+    }
+
+    /// Parses /@user/video/<ID> and /@user/photo/<ID>; nil for every other path.
+    static func tiktokVideoOrPhotoID(host: String, path: String) -> (user: String, kind: String, id: String)? {
+        guard isTikTok(host) else { return nil }
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count == 3, parts[0].hasPrefix("@"),
+              parts[1] == "video" || parts[1] == "photo" else { return nil }
+        let username = String(parts[0].dropFirst())
+        guard !username.isEmpty,
+              username.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." }),
+              isTikTokID(parts[2]) else { return nil }
+        return (user: "@" + username, kind: parts[1], id: parts[2])
+    }
+
+    private static func isTikTokID(_ text: String) -> Bool {
+        text.count >= 18 && text.allSatisfy(\.isNumber)
+    }
+
+    private static func isTikTokCode(_ text: String) -> Bool {
+        !text.isEmpty && !text.contains(" ")
     }
 
     private static func isSlug(_ text: String) -> Bool {
