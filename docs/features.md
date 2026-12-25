@@ -2,7 +2,7 @@
 
 [العربية](features.ar.md) · English
 
-TOA Max downloads video from five platforms and keeps every step on your Mac. This page explains what each feature does and how to use it.
+TOA Max downloads video from five platforms and keeps every step on your Mac. It is bilingual (Arabic and English), and its interface is built around two surfaces: the floating **Drop Card** and the main **Shelf** window. This page explains what each feature does and how to use it.
 
 ## Platforms
 
@@ -34,11 +34,11 @@ TikTok photo posts are one job with one destination:
 Details that matter in daily use:
 
 - **Signed URLs expire** (roughly 48 hours). Only the folder path is stored in history (the cover thumbnail URL is ordinary metadata and may expire); the post is resolved again at download start, so an old queue entry still works.
-- **Count-based progress**: the row and inspector show `تم تنزيل 12 من 35 صورة` and the progress bar advances per image. The job succeeds only when every image is on disk; otherwise it fails with `نُزّلت 12 من 35 صورة`.
+- **Count-based progress**: the card, active job and inspector show `تم تنزيل 12 من 35 صور` / `Downloaded 12 of 35 photos`, and the progress bar advances per image. The job succeeds only when every image is on disk; otherwise it fails with `نُزّلت 12 من 35 صور` / `Only 12 of 35 photos downloaded`.
 - **Format, quality and speed are hidden** for photo posts — images are saved at their original quality, numbered in order. The speed setting does not apply to the image loop.
 - **Cancel** stops the remaining images; images already written stay in the folder.
-- **Audio is not extracted** from photo posts in v1.6 (images only).
-- Errors are one Arabic sentence with a next step: a challenge asks to retry after a minute, a missing/private post says so, an unsupported link points to a video or photo post URL.
+- **Audio is not extracted** from photo posts (images only).
+- Errors are one localized sentence with a next step: a challenge asks to retry after a minute, a missing/private post says so, an unsupported link points to a video or photo post URL.
 
 ## Formats
 
@@ -63,53 +63,84 @@ Available caps: max, 8K (4320p), 4K (2160p), 2K (1440p), 1080p, 720p, 480p, 360p
 | Fast | 8 | Faster on long videos |
 | Turbo | 16 | Uses `aria2c` for DASH/HLS when installed (`brew install aria2`) |
 
+## Drop Card
+
+The Drop Card is a floating, non-activating panel at the top corner of the active screen (top-right in Arabic, mirrored top-left in English). It is 360 pt wide and never brings the app to the front.
+
+**Capture sources**
+
+- **`⌥⌘V` from anywhere** — a global hot key registered with Carbon `RegisterEventHotKey` (no Accessibility permission). It reads the first URL from the clipboard; non-link text is ignored.
+- **Menu-bar «Capture from clipboard»** button.
+- **Drop a link on the card** while it is visible.
+- The clipboard is **never monitored** in the background — capture is always explicit.
+
+**States**
+
+1. **Reading** — the TOA mark and «Reading the link…» while the link is parsed and metadata is fetched.
+2. **Ready** — thumbnail, platform badge, title, a line with author · duration · size (size is shown only when known), and three format chips: **Best** (`Apple-MP4`, default), **Top quality** (`Max-MP4`), **Audio only** (`Audio-M4A`). `Enter` or **Download** starts the job; «…» hands the capture to the Shelf inspector.
+3. **Downloading** — progress bar, percentage, speed / ETA (or «3 of 7» photos), and cancel.
+4. **Done** — Reveal and Play (Open folder for photo posts); the card hides after about 8 seconds unless the pointer is over it. There is no delete button on the card — deleting stays in the Shelf.
+5. **Failed / cancelled** — a localized reason (same source as the rest of the app), Retry, and «…» to open the Shelf.
+
+One card only. A new capture replaces the card's content while the previous job keeps running in the Shelf. The chips are a temporary override for that capture and never change the defaults saved in Settings. `Esc` closes the card.
+
+## Shelf — the main window
+
+One window («الرف» / “Shelf”) with a toolbar, content, a right inspector and a footer; the old sidebar, queue and library are gone.
+
+- **Toolbar omnibox** — «Search or paste a link…». Typing filters the Recent grid by title or author; pasting a link and pressing Enter inspects it. Beside it: Download / Check, the `⌘K` command palette and the inspector toggle.
+- **Now** — active jobs as large cards with thumbnail, platform badge, status, progress bar, speed/ETA or photo count and cancel. When nothing is active, two dashed tiles appear: «Drop a link here» and «`⌥⌘V` from anywhere». An inspecting spinner and localized inspect errors also live here.
+- **Recent** — a three-column grid of finished and failed jobs: 16:9 thumbnail, platform badge, duration (or «Photos ×N»), two-line title, meta line (format · quality · date), hover actions (play / open folder, reveal, delete) and a right-click menu (open, reveal, retry, delete, remove). Failed cards show a short reason line; selected cards are outlined in gold.
+- **Inspector (`⌘⌥I`)** — preview, metadata, 2×2 format options, quality cap, speed (hidden for photo posts), destination folder and **Start download**. For a selected job it shows the job summary, a localized failure reason and a collapsed monospaced **Technical details** disclosure with the raw `yt-dlp` output.
+- **Footer** — shortcut hints (`⌥⌘V`, `⌘K`, `⌘⇧F`) and the destination folder (`~/Movies/YouTube Downloads`).
+- **History** — the same local store as before: `~/Library/Application Support/YouTubeMax/history.json`, latest 80 jobs, readable after upgrades.
+- **Delete** — move the file (or the whole photo folder) to the Trash, or remove only the history record.
+- **Dock badge** — the percentage of the leading active download.
+
+## Language
+
+Settings › General › Language offers **Arabic** (default), **English** and **Automatic (system language)**. The switch is immediate, with no relaunch: layout direction (RTL / LTR), locale, fonts and every string update together. Arabic keeps Latin digits; English uses technical, natural copy. Dates follow the language: `25 ديسمبر 2026 · 3:42 م` in Arabic and `25 Dec 2026 · 3:42 PM` in English. The choice is stored in `UserDefaults` under `appLanguage`.
+
+Failures are stored as a language-neutral kind (`challenge`, `unavailable`, `unsupported`, `missingTool`, `timeout`, `network`, `formatMismatch`) and rendered in the current language, so a visible failure switches language live. Old v1.6 Arabic messages in history remain as stored and are shown unchanged in English (documented exception).
+
 ## Download flow
 
-1. Paste a link (or drop it on the window) — the app recognises the platform and normalises the URL.
-2. The inspector shows the title, author, thumbnail, duration, available heights and destination folder.
-3. Pick format, quality cap and speed; press `⌘↩` or click start.
-4. `DownloadRunner` runs `yt-dlp` with `--newline --progress` and reads the progress template; the row shows percent, size, speed and ETA.
+1. Press `⌥⌘V`, paste into the Shelf omnibox, or drop a link on the window — the app recognises the platform and normalises the URL.
+2. The Drop Card or the inspector shows the title, author, thumbnail, duration, available heights and destination folder.
+3. Pick format, quality cap and speed in the inspector; press `⌘↩` or click start. (On the card, pick one of the three chips and press `Enter`.)
+4. `DownloadRunner` runs `yt-dlp` with `--newline --progress` and reads the progress template; the card and Now card show percent, size, speed and ETA.
 5. If the site changed its formats, the first failure triggers one automatic retry with a fallback format.
-
-## Queue, Library and Inspector
-
-- **Queue (التنزيلات)** lists active and finished jobs, with a status badge, progress bar, reveal/open and delete controls. Finished jobs are kept up to 200 rows in the view.
-- **Library (المكتبة)** is the stored history: platform, format, quality, size, date and the saved path. Double-click opens the file or folder. The history file keeps the latest 80 jobs (`~/Library/Application Support/YouTubeMax/history.json`) and is loaded on launch; old entries remain readable after upgrades.
-- **Inspector** shows the new link before download, or the selected job's settings afterwards. It can be shown or hidden with `⌘⌥I`.
-- **Delete** offers two choices: move the file (or the whole photo folder) to the Trash, or remove only the history record.
-- **Dock badge** shows the percentage of the leading active download.
 
 ## Keyboard and shortcuts
 
 | Action | Shortcut |
 |---|---|
-| Paste link and download | `⌥⌘V` |
+| Capture from clipboard (Drop Card) | `⌥⌘V` |
 | Start download | `⌘↩` |
 | Retry | `⌘R` |
 | Remove selected job | `⌘⌫` |
 | Command palette | `⌘K` |
-| Queue / Library | `⌘1` / `⌘2` |
-| Toggle sidebar | `⌘⌥S` |
 | Toggle inspector | `⌘⌥I` |
 | Open download folder | `⌘⇧F` |
 | Check tools | `⌘⇧R` |
 | Settings | `⌘,` |
+| Close Drop Card | `Esc` |
 
 ## Command palette
 
-`⌘K` opens the palette: paste and download, download with the current format, open the download folder, retry the last failed job, hide/show the sidebar and inspector, check tools and open Settings. Type to filter, use the arrow keys and Return.
+`⌘K` opens the palette: paste and download, download with the current format (or «Download N photos» for a photo post), open the download folder, retry the selected/last failed job, show/hide the inspector, check tools and open Settings. Type to filter, use the arrow keys and Return.
 
 ## Menu-bar quick capture
 
-The menu-bar item opens a small window with the link field, a start button, the progress of the active download, and links to the main window and Settings. It uses the same `AppModel` as the main window.
+The menu-bar item opens a small popover with the **Capture from clipboard ⌥⌘V** button, the progress of the active download, and links to the app window and Settings. It uses the same `AppModel` as the main window.
 
 ## Drag and drop
 
-Drop a link (URL or plain text) anywhere on the main window. The window highlights with a gold dashed frame and the link is inspected immediately.
+Drop a link (URL or plain text) anywhere on the main window, on the «Drop a link here» tile, or on the drop card while it is visible. The window highlights with a gold dashed frame and the link is inspected immediately.
 
 ## Themes
 
-`Automatic` follows the system appearance; `Light` and `Charcoal` fix it. Pick one from the Appearance menu or Settings → General. The download folder, default format, default quality, default speed and sidebar state are also remembered in Settings.
+`Automatic` follows the system appearance; `Light` and `Charcoal` fix it. Pick one from the Appearance menu or Settings → General. The download folder, default format, default quality, default speed and language are remembered in Settings.
 
 ## Keeping the tools fresh
 

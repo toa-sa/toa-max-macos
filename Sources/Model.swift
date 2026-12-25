@@ -25,15 +25,6 @@ enum MediaProfile: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var shortHint: String {
-        switch self {
-        case .originalMKV: "أفضل جودة · IINA"
-        case .appleMP4: "H.264 · QuickTime"
-        case .maxMP4: "أعلى ترميز"
-        case .audioM4A: "صوت فقط"
-        }
-    }
-
     var isAudio: Bool { self == .audioM4A }
 }
 
@@ -42,62 +33,16 @@ enum QualityCap: Int, CaseIterable, Identifiable, Codable {
     case k1080 = 1080, k720 = 720, k480 = 480, k360 = 360
 
     var id: Int { rawValue }
-    var label: String {
-        switch self {
-        case .maximum: "الأقصى المتاح"
-        case .k4320: "8K · 4320p"
-        case .k2160: "4K · 2160p"
-        case .k1440: "2K · 1440p"
-        case .k1080: "Full HD · 1080p"
-        case .k720: "HD · 720p"
-        case .k480: "480p"
-        case .k360: "360p"
-        }
-    }
-    var short: String { self == .maximum ? "الأقصى" : "\(rawValue)p" }
-    var shortLabel: String {
-        switch self {
-        case .maximum: "أقصى"
-        case .k4320: "8K"
-        case .k2160: "4K"
-        case .k1440: "2K"
-        case .k1080: "1080"
-        case .k720: "720"
-        case .k480: "480"
-        case .k360: "360"
-        }
-    }
 }
 
 enum DownloadSpeed: Int, CaseIterable, Identifiable, Codable {
     case balanced = 4, fast = 8, turbo = 16
     var id: Int { rawValue }
-    var title: String {
-        switch self {
-        case .balanced: "متوازن"
-        case .fast: "سريع"
-        case .turbo: "توربو"
-        }
-    }
-    var detail: String {
-        switch self {
-        case .balanced: "4 أجزاء متوازية"
-        case .fast: "8 أجزاء متوازية"
-        case .turbo: "16 جزءًا + aria2c"
-        }
-    }
 }
 
 enum AppTheme: String, CaseIterable, Identifiable {
     case system, light, charcoal
     var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .system: "تلقائي"
-        case .light: "فاتح"
-        case .charcoal: "فحمي"
-        }
-    }
 }
 
 enum Platform: String, Codable, Sendable, CaseIterable {
@@ -171,6 +116,10 @@ struct DownloadJob: Identifiable, Equatable, Sendable, Codable {
     var isGallery: Bool? = nil
     var mediaCount: Int? = nil
     var doneCount: Int? = nil
+    /// Language-neutral failure reason for new failures (optional for old history).
+    var failureKind: FailureKind? = nil
+    /// Raw yt-dlp stderr line for a new failure (optional; shown only as technical detail).
+    var technicalDetail: String? = nil
 
     init(
         id: UUID = UUID(),
@@ -186,7 +135,9 @@ struct DownloadJob: Identifiable, Equatable, Sendable, Codable {
         finishedAt: Date? = nil,
         isGallery: Bool? = nil,
         mediaCount: Int? = nil,
-        doneCount: Int? = nil
+        doneCount: Int? = nil,
+        failureKind: FailureKind? = nil,
+        technicalDetail: String? = nil
     ) {
         self.id = id
         self.video = video
@@ -203,6 +154,8 @@ struct DownloadJob: Identifiable, Equatable, Sendable, Codable {
         self.isGallery = isGallery ?? gallery
         self.mediaCount = mediaCount ?? video.imageCount
         self.doneCount = doneCount ?? (gallery ? 0 : nil)
+        self.failureKind = failureKind
+        self.technicalDetail = technicalDetail
     }
 
     var isActive: Bool {
@@ -224,11 +177,42 @@ struct DownloadJob: Identifiable, Equatable, Sendable, Codable {
         case .failed(let message):
             return message
         case .cancelled:
-            var text = detail.isEmpty ? "أُلغي التنزيل" : detail
+            // Compatibility string only; UI rendering goes through `localizedOutcome`.
+            var text = detail.isEmpty ? L10n.text(.outcomeCancelled, .english) : detail
             if isGallery == true, let done = doneCount, let total = mediaCount, total > 0 {
-                text += " · \(done) من \(total) صورة"
+                text += " · \(done)/\(total)"
             }
             return text
+        default:
+            return nil
+        }
+    }
+
+    /// Localized outcome for UI rendering. New failures render from their
+    /// language-neutral `failureKind`; gallery partial failures use
+    /// `loc.partial`; legacy failed jobs (no kind) show their stored detail in
+    /// both languages. Finished/active jobs return nil.
+    func localizedOutcome(_ loc: Localization) -> String? {
+        switch state {
+        case .failed(let message):
+            if let kind = failureKind {
+                // `.formatMismatch` is a progress-only message ("retrying…"); a
+                // terminal failure renders as the generic network copy.
+                return loc.failure(kind == .formatMismatch ? .network : kind)
+            }
+            // Only a gallery failure that actually saved some photos is partial;
+            // legacy failures with no progress keep their stored reason.
+            if let done = doneCount, let total = mediaCount, done > 0, total > 0 {
+                return loc.partial(done: done, total: total)
+            }
+            if !message.isEmpty { return message }
+            if !detail.isEmpty { return detail }
+            return loc.failure(.network)
+        case .cancelled:
+            if isGallery == true, let done = doneCount, let total = mediaCount, total > 0 {
+                return loc.format(.outcomeCancelledPhotos, done, total)
+            }
+            return loc.t(.outcomeCancelled)
         default:
             return nil
         }
@@ -256,40 +240,51 @@ enum DownloadFolderStore {
 @Observable
 @MainActor
 final class AppModel {
+    /// Process-wide model shared by the SwiftUI app and the AppKit drop-card delegate.
+    static let shared = AppModel()
+
     var urlText = ""
     var info: VideoInfo?
     var isInspecting = false
     var inspectError: String?
+    var inspectFailureKind: FailureKind? = nil
     var profile: MediaProfile = .originalMKV {
-        didSet { UserDefaults.standard.set(profile.rawValue, forKey: "defaultProfile") }
+        didSet { defaults.set(profile.rawValue, forKey: "defaultProfile") }
     }
     var quality: QualityCap = .maximum {
-        didSet { UserDefaults.standard.set(quality.rawValue, forKey: "defaultQuality") }
+        didSet { defaults.set(quality.rawValue, forKey: "defaultQuality") }
     }
     var speed: DownloadSpeed = .fast {
-        didSet { UserDefaults.standard.set(speed.rawValue, forKey: "defaultSpeed") }
+        didSet { defaults.set(speed.rawValue, forKey: "defaultSpeed") }
     }
     var jobs: [DownloadJob] = []
     var toolsReady = false
-    var toolsDetail = "جارٍ الفحص…"
+    var toolsDetail = Localization.shared.t(.statusCheckingTools)
     var downloadFolder: URL
     var toast: String?
     var showPalette = false
-    var sidebarVisible = true {
-        didSet { UserDefaults.standard.set(sidebarVisible, forKey: "sidebarVisible") }
-    }
     var inspectorVisible = true
     var selectedJobID: UUID?
 
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let usesHistory: Bool
+    /// Test seam: replaces the real download runner when set.
+    @ObservationIgnored private let jobLauncher: ((DownloadJob) -> Void)?
     @ObservationIgnored private var active: [UUID: DownloadRunner] = [:]
     @ObservationIgnored private var history: [DownloadJob] = []
 
-    init() {
+    init(
+        defaults: UserDefaults = .standard,
+        usesHistory: Bool = true,
+        jobLauncher: ((DownloadJob) -> Void)? = nil
+    ) {
+        self.defaults = defaults
+        self.usesHistory = usesHistory
+        self.jobLauncher = jobLauncher
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
-        downloadFolder = DownloadFolderStore.load()
+        downloadFolder = DownloadFolderStore.load(defaults: defaults)
             ?? movies.appendingPathComponent("YouTube Downloads", isDirectory: true)
-        let defaults = UserDefaults.standard
         if let raw = defaults.string(forKey: "defaultProfile"), let saved = MediaProfile(rawValue: raw) {
             profile = saved
         }
@@ -298,9 +293,6 @@ final class AppModel {
         }
         if let raw = defaults.object(forKey: "defaultSpeed") as? Int, let saved = DownloadSpeed(rawValue: raw) {
             speed = saved
-        }
-        if defaults.object(forKey: "sidebarVisible") != nil {
-            sidebarVisible = defaults.bool(forKey: "sidebarVisible")
         }
         loadHistory()
     }
@@ -334,6 +326,14 @@ final class AppModel {
         if !report.ready { toast = report.text }
     }
 
+    /// Called when the interface language changes: drops transient text rendered
+    /// in the previous language and closes the palette so nothing stale remains.
+    func languageChanged() {
+        inspectError = nil
+        inspectFailureKind = nil
+        showPalette = false
+    }
+
     // MARK: - Inspecting
 
     func inspect() async {
@@ -342,11 +342,13 @@ final class AppModel {
             link = try LinkParser.parse(urlText)
         } catch {
             info = nil
+            inspectFailureKind = FailureClassification.kind(of: error, platform: nil)
             inspectError = (error as? LocalizedError)?.errorDescription ?? LinkError.invalid.errorDescription
             return
         }
         isInspecting = true
         inspectError = nil
+        inspectFailureKind = nil
         defer { isInspecting = false }
         do {
             let result = try await Metadata.fetch(link: link)
@@ -356,6 +358,7 @@ final class AppModel {
             }
         } catch {
             info = nil
+            inspectFailureKind = FailureClassification.kind(of: error, platform: link.platform)
             inspectError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -370,11 +373,24 @@ final class AppModel {
 
     func enqueue() {
         guard let info else { return }
-        let job = DownloadJob(video: info, profile: profile, quality: quality, speed: speed)
-        jobs.insert(job, at: 0)
-        selectedJobID = job.id
+        let id = enqueue(video: info, profile: profile, quality: quality, speed: speed)
+        selectedJobID = id
         self.info = nil
+    }
+
+    /// Inserts a job at the top of the queue and starts it without touching the
+    /// Shelf's selection/inspection state. Used by both `enqueue()` and the drop card.
+    @discardableResult
+    func enqueue(video: VideoInfo, profile: MediaProfile, quality: QualityCap?, speed: DownloadSpeed?) -> UUID {
+        let job = DownloadJob(
+            video: video,
+            profile: profile,
+            quality: quality ?? self.quality,
+            speed: speed ?? self.speed
+        )
+        jobs.insert(job, at: 0)
         start(job)
+        return job.id
     }
 
     func retry(_ job: DownloadJob) {
@@ -385,6 +401,8 @@ final class AppModel {
         copy.detail = ""
         copy.outputPath = nil
         copy.doneCount = copy.isGallery == true ? 0 : nil
+        copy.failureKind = nil
+        copy.technicalDetail = nil
         copy.startedAt = Date()
         copy.finishedAt = nil
         jobs.insert(copy, at: 0)
@@ -392,6 +410,10 @@ final class AppModel {
     }
 
     private func start(_ job: DownloadJob) {
+        if let jobLauncher {
+            jobLauncher(job)
+            return
+        }
         let runner = DownloadRunner(job: job, folder: downloadFolder) { [weak self] update in
             Task { @MainActor in self?.apply(update) }
         }
@@ -406,6 +428,8 @@ final class AppModel {
         if let d = update.detail { jobs[idx].detail = d }
         if let path = update.outputPath { jobs[idx].outputPath = path }
         if let done = update.doneCount { jobs[idx].doneCount = done }
+        if let kind = update.failureKind { jobs[idx].failureKind = kind }
+        if let tech = update.technicalDetail { jobs[idx].technicalDetail = tech }
 
         if !jobs[idx].isActive {
             jobs[idx].finishedAt = Date()
@@ -487,7 +511,7 @@ final class AppModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "اختيار"
+        panel.prompt = Localization.shared.t(.actionChoose)
         panel.directoryURL = downloadFolder
         if panel.runModal() == .OK, let url = panel.url {
             downloadFolder = url
@@ -505,12 +529,14 @@ final class AppModel {
     }
 
     private func saveHistory() {
+        guard usesHistory else { return }
         let keep = Array(history.prefix(80))
         guard let data = try? JSONEncoder().encode(keep) else { return }
         try? data.write(to: historyURL, options: .atomic)
     }
 
     private func loadHistory() {
+        guard usesHistory else { return }
         guard let data = try? Data(contentsOf: historyURL),
               let saved = try? JSONDecoder().decode([DownloadJob].self, from: data) else { return }
         history = saved
@@ -536,18 +562,37 @@ enum LinkError: LocalizedError {
     case loginRequired(Platform)
 
     var errorDescription: String? {
+        let loc = Localization.shared
         switch self {
         case .invalid:
-            "الرابط غير صالح. الصق رابط منشور واحد من YouTube أو X أو Facebook أو Instagram أو TikTok."
+            return loc.t(.errorInvalidLink)
         case .unsupportedPlatform(let name):
-            "\(name) يطلب تسجيل الدخول لكل المحتوى تقريبًا، ولا يدعمه التطبيق حاليًا."
+            return loc.format(.errorUnsupportedPlatform, name)
         case .loginRequired(let platform):
-            "\(platform.title) يطلب تسجيل الدخول لهذا المنشور. جرّب منشورًا عامًا."
+            return loc.format(.errorLoginRequired, platform.title)
         }
     }
 }
 
 enum LinkParser {
+    /// First whitespace-delimited token in arbitrary text that contains `http://`
+    /// or `https://`, trimmed of surrounding prose punctuation.
+    static func firstURL(in text: String) -> String? {
+        for token in text.split(whereSeparator: { $0.isWhitespace }) {
+            let https = token.range(of: "https://")
+            let http = token.range(of: "http://")
+            let start = [https?.lowerBound, http?.lowerBound].compactMap { $0 }.min()
+            guard let start else { continue }
+            var candidate = String(token[start...])
+            let trailing = CharacterSet(charactersIn: ")]}>,.!?;:،؛\"'")
+            while let last = candidate.unicodeScalars.last, trailing.contains(last) {
+                candidate.removeLast()
+            }
+            if !candidate.isEmpty { return candidate }
+        }
+        return nil
+    }
+
     static func parse(_ raw: String) throws -> ParsedLink {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("https://"), !text.contains(" "), !text.contains("\\"),
@@ -777,12 +822,16 @@ enum Tools {
     }
 
     static func report() async -> Report {
+        let loc = Localization.shared
         let required = ["yt-dlp", "ffmpeg", "ffprobe", "deno"]
         let missing = required.filter { find($0) == nil }
         if missing.isEmpty {
-            return Report(ready: true, text: "كل الأدوات جاهزة: yt-dlp، FFmpeg، Deno.")
+            return Report(ready: true, text: loc.t(.statusToolsReady))
         }
-        return Report(ready: false, text: "ناقص: \(missing.joined(separator: "، ")). ثبّتها بالأمر: brew install \(missing.filter { $0 != "ffprobe" }.joined(separator: " "))")
+        let separator = loc.language == .arabic ? "، " : ", "
+        let list = missing.joined(separator: separator)
+        let install = missing.filter { $0 != "ffprobe" }.joined(separator: " ")
+        return Report(ready: false, text: loc.format(.statusToolsMissing, list, install))
     }
 }
 
@@ -800,15 +849,3 @@ extension Int {
     }
 }
 
-extension Date {
-    /// Arabic month, Latin digits, 12-hour clock (identity rule).
-    var toaStamp: String {
-        let months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
-                      "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
-        let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: self)
-        let hour = c.hour ?? 0
-        let h12 = hour % 12 == 0 ? 12 : hour % 12
-        let suffix = hour < 12 ? "ص" : "م"
-        return "\(c.day ?? 0) \(months[max(0, min(11, (c.month ?? 1) - 1))]) \(c.year ?? 0) · \(h12):\(String(format: "%02d", c.minute ?? 0)) \(suffix)"
-    }
-}

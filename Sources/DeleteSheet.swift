@@ -3,6 +3,7 @@ import SwiftUI
 /// Branded delete confirmation that follows the app theme (not the system alert).
 struct DeleteSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(Localization.self) private var loc
     @Environment(\.dismiss) private var dismiss
     let job: DownloadJob
 
@@ -14,7 +15,7 @@ struct DeleteSheet: View {
                     .foregroundStyle(ToaCharcoal.error)
                     .frame(width: 28, height: 28)
                     .background(ToaCharcoal.error.opacity(0.1), in: .circle)
-                Text("حذف التنزيل؟")
+                Text(loc.t(.deleteTitle))
                     .font(TOAFont.font(15, .bold))
                     .foregroundStyle(ToaCharcoal.textPrimary)
                 Spacer()
@@ -26,7 +27,7 @@ struct DeleteSheet: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("الملف محفوظ على جهازك. اختر ما تريد:")
+            Text(loc.t(.deleteMessage))
                 .font(TOAFont.font(10))
                 .foregroundStyle(ToaCharcoal.textSecondary)
 
@@ -35,7 +36,7 @@ struct DeleteSheet: View {
                     model.trash(job)
                     dismiss()
                 } label: {
-                    Label("نقل الملف إلى سلة المهملات", systemImage: "trash")
+                    Label(loc.t(.actionTrash), systemImage: "trash")
                         .font(TOAFont.font(11.5, .semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 34)
@@ -49,7 +50,7 @@ struct DeleteSheet: View {
                     model.remove(job)
                     dismiss()
                 } label: {
-                    Label("إزالة من القائمة", systemImage: "list.bullet")
+                    Label(loc.t(.actionRemove), systemImage: "list.bullet")
                         .font(TOAFont.font(11.5))
                         .frame(maxWidth: .infinity)
                         .frame(height: 34)
@@ -59,7 +60,7 @@ struct DeleteSheet: View {
                 }
                 .buttonStyle(.plain)
 
-                Button("إلغاء") { dismiss() }
+                Button(loc.t(.actionCancel)) { dismiss() }
                     .buttonStyle(.plain)
                     .font(TOAFont.font(10.5))
                     .foregroundStyle(ToaCharcoal.textSecondary)

@@ -18,13 +18,14 @@ enum TikTokError: LocalizedError {
     case noMedia
 
     var errorDescription: String? {
+        let loc = Localization.shared
         switch self {
         case .challenge:
-            "تيك توك عرض تحققًا — أعد المحاولة بعد دقيقة."
+            return loc.t(.failureChallenge)
         case .unavailable(let message):
-            message
+            return message
         case .noMedia:
-            "لم نجد صورًا في منشور تيك توك هذا."
+            return loc.t(.errorTikTokNoMedia)
         }
     }
 }
@@ -144,24 +145,20 @@ enum TikTokService {
         if link.needsResolution {
             guard let resolved = await resolveShortLink(link.url),
                   let parsed = tiktokPostLocation(from: resolved) else {
-                throw TikTokError.unavailable(
-                    "تعذّر فتح رابط تيك توك المختصر. افتح الرابط في المتصفح وانسخ رابط المنشور كاملًا ثم أعد المحاولة."
-                )
+                throw TikTokError.unavailable(Localization.shared.t(.errorTikTokShortLink))
             }
             location = parsed
         } else if let parsed = tiktokPostLocation(from: link.url) {
             location = parsed
         } else {
-            throw TikTokError.unavailable(
-                "رابط تيك توك غير مدعوم. الصق رابط منشور فيديو أو صور."
-            )
+            throw TikTokError.unavailable(Localization.shared.t(.errorTikTokUnsupportedLink))
         }
 
         // Always fetch the `/video/` path: TikTok serves the rehydration payload
         // there even for photo posts, while `/photo/` carries neither `imagePost`
         // nor `webapp.video-detail`.
         guard let fetchURL = URL(string: "https://www.tiktok.com/\(location.user)/video/\(location.id)") else {
-            throw TikTokError.unavailable("رابط تيك توك غير صالح.")
+            throw TikTokError.unavailable(Localization.shared.t(.errorTikTokInvalidLink))
         }
 
         if let post = try await fetchNative(fetchURL) {
@@ -183,7 +180,7 @@ enum TikTokService {
         }
         if let http = response as? HTTPURLResponse {
             if http.statusCode == 404 {
-                throw TikTokError.unavailable("المنشور غير موجود في تيك توك أو أنه محذوف.")
+                throw TikTokError.unavailable(Localization.shared.t(.errorTikTokPostNotFound))
             }
             if http.statusCode >= 400 { return nil }
         }

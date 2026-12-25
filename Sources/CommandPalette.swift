@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CommandPaletteView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Localization.self) private var loc
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openSettings) private var openSettings
     @State private var query = ""
@@ -18,30 +19,30 @@ struct CommandPaletteView: View {
 
     private var actions: [PaletteAction] {
         [
-            .init(title: "لصق وتنزيل", subtitle: "من الحافظة", symbol: "doc.on.clipboard", shortcut: "⌘V") {
+            .init(title: loc.t(.actionPasteAndDownload), subtitle: loc.t(.paletteFromClipboard),
+                  symbol: "doc.on.clipboard", shortcut: "⌥⌘V") {
                 model.pasteFromClipboard()
             },
-            .init(title: "تنزيل بصيغة", subtitle: gallerySubtitle, symbol: "arrow.down.to.line.compact", shortcut: "⌘↩") {
+            .init(title: loc.t(.paletteDownloadFormat), subtitle: gallerySubtitle,
+                  symbol: "arrow.down.to.line.compact", shortcut: "⌘↩") {
                 model.enqueue()
             },
-            .init(title: "فتح مجلد التنزيلات", subtitle: nil, symbol: "folder", shortcut: "⌘⇧F") {
+            .init(title: loc.t(.actionOpenDownloadsFolder), subtitle: nil, symbol: "folder", shortcut: "⌘⇧F") {
                 model.openFolder()
             },
-            .init(title: "إعادة المحاولة", subtitle: "لآخر تنزيل فاشل", symbol: "arrow.clockwise", shortcut: "⌘R") {
+            .init(title: loc.t(.actionRetry), subtitle: loc.t(.paletteRetryLast),
+                  symbol: "arrow.clockwise", shortcut: "⌘R") {
                 model.retrySelected()
             },
-            .init(title: model.sidebarVisible ? "إخفاء الشريط الجانبي" : "إظهار الشريط الجانبي",
-                  subtitle: nil, symbol: "sidebar.left", shortcut: "⌘⌥S") {
-                model.sidebarVisible.toggle()
-            },
-            .init(title: model.inspectorVisible ? "إخفاء المفتش" : "إظهار المفتش",
-                  subtitle: nil, symbol: "sidebar.right", shortcut: "⌘⌥I") {
+            .init(title: model.inspectorVisible ? loc.t(.actionHideInspector) : loc.t(.actionShowInspector),
+                  subtitle: nil, symbol: "sidebar.right", shortcut: "⌥⌘I") {
                 model.inspectorVisible.toggle()
             },
-            .init(title: "التحقق من الأدوات", subtitle: "yt-dlp · FFmpeg · Deno", symbol: "wrench.and.screwdriver", shortcut: "⌘⇧R") {
+            .init(title: loc.t(.actionCheckTools), subtitle: "yt-dlp · FFmpeg · Deno",
+                  symbol: "wrench.and.screwdriver", shortcut: "⌘⇧R") {
                 Task { await model.checkTools() }
             },
-            .init(title: "الإعدادات", subtitle: nil, symbol: "gearshape", shortcut: "⌘,") {
+            .init(title: loc.t(.actionSettings), subtitle: nil, symbol: "gearshape", shortcut: "⌘,") {
                 openSettings()
                 NSApp.activate(ignoringOtherApps: true)
             }
@@ -50,9 +51,9 @@ struct CommandPaletteView: View {
 
     private var gallerySubtitle: String {
         if let count = model.info?.imageCount {
-            return "تنزيل \(count) صور"
+            return loc.format(.paletteDownloadPhotos, count)
         }
-        return "\(model.profile.name) · \(model.quality.label)"
+        return "\(model.profile.name) · \(loc.qualityCapLabel(model.quality))"
     }
 
     private var filtered: [PaletteAction] {
@@ -69,7 +70,7 @@ struct CommandPaletteView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(ToaCharcoal.accentText)
-                TextField("اكتب أمرًا أو رابطًا…", text: $query)
+                TextField(loc.t(.palettePlaceholder), text: $query)
                     .textFieldStyle(.plain)
                     .font(TOAFont.font(14))
                     .focused($focused)
@@ -88,7 +89,7 @@ struct CommandPaletteView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("الإجراءات")
+                    Text(loc.t(.paletteSection))
                         .font(TOAFont.font(9, .bold))
                         .foregroundStyle(ToaCharcoal.textSecondary)
                         .padding(.horizontal, 14)
@@ -103,7 +104,7 @@ struct CommandPaletteView: View {
                     }
 
                     if filtered.isEmpty {
-                        Text("لا يوجد أمر بهذا الاسم.")
+                        Text(loc.t(.paletteEmpty))
                             .font(TOAFont.font(11))
                             .foregroundStyle(ToaCharcoal.textSecondary)
                             .padding(14)

@@ -7,6 +7,8 @@ struct DownloadUpdate: Sendable {
     var detail: String?
     var outputPath: String?
     var doneCount: Int? = nil
+    var failureKind: FailureKind? = nil
+    var technicalDetail: String? = nil
 }
 
 
@@ -71,12 +73,13 @@ enum EngineError: LocalizedError {
     case tool(message: String, raw: String)
 
     var errorDescription: String? {
+        let loc = Localization.shared
         switch self {
-        case .missingTool(let name): "الأداة \(name) غير مثبتة."
-        case .badMetadata: "تعذّر قراءة بيانات الفيديو."
-        case .notAVideo: "لم نجد مقطعًا في هذا الرابط."
-        case .failed(let message): message
-        case .tool(let message, _): message
+        case .missingTool(let name): return loc.format(.errorMissingToolName, name)
+        case .badMetadata: return loc.t(.errorBadMetadata)
+        case .notAVideo: return loc.t(.errorNotAVideo)
+        case .failed(let message): return message
+        case .tool(let message, _): return message
         }
     }
 
@@ -84,6 +87,34 @@ enum EngineError: LocalizedError {
     var rawOutput: String? {
         if case .tool(_, let raw) = self { return raw }
         return nil
+    }
+}
+
+/// Maps thrown errors to a language-neutral failure kind for display/storage.
+enum FailureClassification {
+    static func kind(of error: Error, platform: Platform?) -> FailureKind? {
+        if let engine = error as? EngineError {
+            switch engine {
+            case .missingTool: return .missingTool
+            case .badMetadata: return .network
+            case .notAVideo: return .unsupported
+            case .failed(let message): return Metadata.failureKind(for: message, platform: platform)
+            case .tool(_, let raw): return Metadata.failureKind(for: raw, platform: platform)
+            }
+        }
+        if let tiktok = error as? TikTokError {
+            switch tiktok {
+            case .challenge: return .challenge
+            case .unavailable, .noMedia: return .unavailable
+            }
+        }
+        if let link = error as? LinkError {
+            switch link {
+            case .invalid, .unsupportedPlatform: return .unsupported
+            case .loginRequired: return .unavailable
+            }
+        }
+        return Metadata.failureKind(for: error.localizedDescription, platform: platform)
     }
 }
 
@@ -211,7 +242,7 @@ enum Metadata {
         guard let videoID = root["id"] as? String else { throw EngineError.notAVideo }
         let entries = root["entries"] as? [[String: Any]] ?? []
         guard entries.count <= 1 else {
-            throw EngineError.failed("هذا الرابط يحتوي أكثر من مقطع. الصق رابط منشور واحد.")
+            throw EngineError.failed(Localization.shared.t(.errorMoreThanOneItem))
         }
         let item = entries.first ?? root
         guard let title = (item["title"] as? String) ?? (item["description"] as? String) else {
@@ -250,12 +281,38 @@ enum Metadata {
         )
     }
 
-    static func processMessage(_ stderr: String, platform: Platform? = nil) -> String {
-        let lower = stderr.lowercased()
+    /// Classifies raw yt-dlp stderr (or a raw message) into a language-neutral
+    /// failure kind. Unrecognized non-empty messages are generic network failures.
+    static func failureKind(for message: String, platform: Platform?) -> FailureKind? {
+        let lower = message.lowercased()
+        guard !lower.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        if DownloadRunner.isFormatMismatch(lower)
+            || lower.contains("no video formats")
+            || lower.contains("there are no formats") {
+            return .formatMismatch
+        }
+        if lower.contains("unsupported url") || lower.contains("unsupported platform")
+            || lower.contains(LegacyErrorText.unsupported) {
+            return .unsupported
+        }
+        if lower.contains("timed out") || lower.contains("timeout") || lower.contains("time out")
+            || lower.contains(LegacyErrorText.timeout) {
+            return .timeout
+        }
+        if lower.contains("enoent")
+            || lower.contains("ffmpeg not found")
+            || lower.contains("ffprobe not found")
+            || lower.contains("deno not found")
+            || lower.contains("no such file or directory")
+            || (lower.contains("yt-dlp") && lower.contains("not found"))
+            || lower.contains("is not installed")
+            || lower.contains(LegacyErrorText.missingTool) {
+            return .missingTool
+        }
         if platform == .tiktok {
             // Match TikTok-specific phrases only: generic tool/path/SSL errors
             // (e.g. a temp-directory path containing "private", `ffmpeg not found`,
-            // `CERTIFICATE_VERIFY_FAILED`) must fall through to the generic Arabic line.
+            // `CERTIFICATE_VERIFY_FAILED`) must fall through to the generic line.
             let isCertificateError = lower.contains("certificate") || lower.contains("ssl") || lower.contains("tls")
             let isChallenge = lower.contains("captcha")
                 || lower.contains("challenge")
@@ -265,43 +322,64 @@ enum Metadata {
                 || lower.contains("please verify")
                 || lower.contains("verification required")
                 || (lower.contains("verify") && !isCertificateError)
-            if isChallenge {
-                return "تيك توك عرض تحققًا — أعد المحاولة بعد دقيقة."
+            if isChallenge { return .challenge }
+        }
+        if lower.contains("cookies database") || (lower.contains("could not find") && lower.contains("cookies")) {
+            return .unavailable
+        }
+        if platform != .tiktok,
+           lower.contains("login required") || lower.contains("empty media response")
+            || lower.contains("requires authentication") || lower.contains("please log in")
+            || lower.contains("login needed") {
+            return .unavailable
+        }
+        if lower.contains("10204")
+            || lower.contains("10216")
+            || lower.contains("is private")
+            || lower.contains("private video")
+            || lower.contains("private account")
+            || lower.contains("private post")
+            || lower.contains("post not found")
+            || lower.contains("video not found")
+            || lower.contains("unable to find video")
+            || lower.contains("unable to find post")
+            || lower.contains("post is unavailable")
+            || lower.contains("post unavailable")
+            || lower.contains("video is unavailable")
+            || lower.contains("video unavailable")
+            || lower.contains("has been removed")
+            || lower.contains("not publicly available")
+            || lower.contains("doesn't exist")
+            || lower.contains(LegacyErrorText.notFound)
+            || lower.contains(LegacyErrorText.unavailable) {
+            return .unavailable
+        }
+        return .network
+    }
+
+    static func processMessage(_ stderr: String, platform: Platform? = nil) -> String {
+        let lower = stderr.lowercased()
+        let loc = Localization.shared
+        let kind = failureKind(for: stderr, platform: platform)
+        if platform == .tiktok {
+            switch kind {
+            case .challenge: return loc.t(.failureChallenge)
+            case .unavailable: return loc.t(.failureUnavailable)
+            case .unsupported: return loc.t(.errorTikTokUnsupported)
+            default: return loc.t(.errorTikTokGeneric)
             }
-            let isUnavailable = lower.contains("10204")
-                || lower.contains("10216")
-                || lower.contains("is private")
-                || lower.contains("private video")
-                || lower.contains("private account")
-                || lower.contains("private post")
-                || lower.contains("post not found")
-                || lower.contains("video not found")
-                || lower.contains("unable to find video")
-                || lower.contains("unable to find post")
-                || lower.contains("post is unavailable")
-                || lower.contains("post unavailable")
-                || lower.contains("video is unavailable")
-                || lower.contains("video unavailable")
-                || lower.contains("has been removed")
-            if isUnavailable {
-                return "هذا المنشور غير متاح أو خاص."
-            }
-            if lower.contains("unsupported url") {
-                return "هذا الرابط غير مدعوم من تيك توك. الصق رابط منشور فيديو أو صور."
-            }
-            return "تعذّر تنزيل منشور تيك توك. أعد المحاولة بعد قليل."
         }
         if lower.contains("cookies database") || lower.contains("could not find") && lower.contains("cookies") {
-            return "لم يجد التطبيق جلسة تسجيل دخول في المتصفح. افتح Chrome وتأكد أنك مسجّل الدخول في إنستقرام، ثم إعادة المحاولة."
+            return loc.t(.errorCookiesDatabase)
         }
         if lower.contains("empty media response") || lower.contains("login required") {
-            return "إنستقرام يطلب تسجيل دخول لهذا المنشور. سجّل الدخول في Chrome ثم إعادة المحاولة."
+            return loc.t(.errorInstagramLogin)
         }
         let lines = stderr.split(separator: "\n").map(String.init)
         let meaningful = lines.last { line in
             !line.hasPrefix("[debug]") && !line.trimmingCharacters(in: .whitespaces).isEmpty
         }
-        return meaningful?.replacingOccurrences(of: "ERROR: ", with: "") ?? "تعذّر تنفيذ yt-dlp."
+        return meaningful?.replacingOccurrences(of: "ERROR: ", with: "") ?? loc.t(.errorYTDLPGeneric)
     }
 }
 
@@ -350,7 +428,7 @@ enum ProcessRunner {
             process.terminate()
             try? await Task.sleep(for: .milliseconds(400))
             if process.isRunning { process.interrupt() }
-            throw EngineError.failed("انتهت مهلة الاتصال. تحقق من الشبكة وحاول مرة أخرى.")
+            throw EngineError.failed(Localization.shared.t(.errorTimeout))
         }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             group.notify(queue: .global()) { c.resume() }
@@ -410,8 +488,24 @@ final class DownloadRunner: @unchecked Sendable {
 
     private func execute(job: DownloadJob, folder: URL, emit emitIn: @escaping @Sendable (DownloadUpdate) -> Void) async {
         let emit = emitIn
-        func send(_ state: DownloadJob.State, _ progress: Double? = nil, _ detail: String? = nil, _ path: String? = nil) {
-            emit(DownloadUpdate(id: job.id, state: state, progress: progress, detail: detail, outputPath: path))
+        let loc = Localization.shared
+        func send(
+            _ state: DownloadJob.State,
+            _ progress: Double? = nil,
+            _ detail: String? = nil,
+            _ path: String? = nil,
+            kind: FailureKind? = nil,
+            technicalDetail: String? = nil
+        ) {
+            emit(DownloadUpdate(
+                id: job.id,
+                state: state,
+                progress: progress,
+                detail: detail,
+                outputPath: path,
+                failureKind: kind,
+                technicalDetail: technicalDetail
+            ))
         }
 
         if job.video.imageCount != nil {
@@ -420,11 +514,11 @@ final class DownloadRunner: @unchecked Sendable {
         }
 
         guard let ytdlp = Tools.find("yt-dlp") else {
-            send(.failed("yt-dlp غير مثبت. ثبّته بالأمر: brew install yt-dlp"), 0, "أداة ناقصة")
+            send(.failed(loc.t(.errorMissingYTDLP)), 0, loc.t(.statusMissingTool), kind: .missingTool)
             return
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        send(.preparing, 0, "تجهيز التنزيل…")
+        send(.preparing, 0, loc.t(.statusPreparing))
 
         // X posts resolve through the public fxtwitter metadata and download from
         // X's own CDN, so no browser cookies or Full Disk Access are needed.
@@ -433,13 +527,14 @@ final class DownloadRunner: @unchecked Sendable {
             do {
                 let post = try await XService.fetch(tweetID: job.video.id)
                 guard let variant = XService.pickVariant(from: post, quality: job.quality) else {
-                    send(.failed("لم نجد مقطعًا في هذا الرابط."), 0, "لم يكتمل")
+                    send(.failed(loc.t(.errorNotAVideo)), 0, loc.t(.statusIncomplete), kind: .unsupported)
                     return
                 }
                 directMediaURL = variant.url
             } catch {
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                send(.failed(message), 0, "لم يكتمل")
+                let kind = FailureClassification.kind(of: error, platform: .x)
+                send(.failed(message), 0, loc.t(.statusIncomplete), kind: kind)
                 return
             }
         }
@@ -460,7 +555,7 @@ final class DownloadRunner: @unchecked Sendable {
             let result = await run(ytdlp: ytdlp, args: args, platform: job.video.resolvedPlatform, emit: wrapped)
 
             if result.cancelled {
-                send(.cancelled, nil, "أُلغي التنزيل")
+                send(.cancelled, nil, loc.t(.outcomeCancelled))
                 return
             }
 
@@ -468,16 +563,16 @@ final class DownloadRunner: @unchecked Sendable {
                let path = result.path,
                FileManager.default.fileExists(atPath: path),
                ((try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue ?? 0) > 0 {
-                send(.finished, 1, "اكتمل التنزيل", path)
+                send(.finished, 1, loc.t(.statusDownloadComplete), path)
                 return
             }
 
             if result.status == 0 {
-                send(.failed("لم يتم العثور على الملف النهائي في مجلد التنزيل."), 0, "تعذّر التحقق")
+                send(.failed(loc.t(.errorFinalFileMissing)), 0, loc.t(.statusVerificationFailed), kind: .network)
                 return
             }
 
-            let message = result.error ?? "تعذّر التنزيل (رمز \(result.status))."
+            let message = result.error ?? loc.format(.errorDownloadFailedCode, result.status)
             let retryable = DownloadRunner.shouldRetryWithFallback(
                 attempt: attempt,
                 rawError: result.rawError,
@@ -485,22 +580,36 @@ final class DownloadRunner: @unchecked Sendable {
             )
             if retryable {
                 attempt += 1
-                send(.preparing, 0, "تغيّرت صيغة الموقع، نعيد المحاولة بصيغة بديلة…")
+                send(.preparing, 0, loc.failure(.formatMismatch))
                 continue
             }
-            send(.failed(message), 0, "لم يكتمل")
+            send(
+                .failed(message),
+                0,
+                loc.t(.statusIncomplete),
+                kind: Self.terminalFailureKind(result.failureKind),
+                technicalDetail: result.rawError
+            )
             return
         }
+    }
+
+    /// Kind stored on a terminal failure update. `.formatMismatch` only
+    /// describes the retrying progress step, so a terminal mismatch becomes the
+    /// generic network kind instead.
+    static func terminalFailureKind(_ kind: FailureKind?) -> FailureKind {
+        guard let kind, kind != .formatMismatch else { return .network }
+        return kind
     }
 
     // MARK: - TikTok photo albums
 
     static func galleryDetail(done: Int, total: Int) -> String {
-        "تم تنزيل \(done) من \(total) صورة"
+        Localization.shared.format(.galleryDetail, done, total)
     }
 
     static func galleryFailure(done: Int, total: Int) -> String {
-        "نُزّلت \(done) من \(total) صورة"
+        Localization.shared.format(.galleryFailure, done, total)
     }
 
     static func galleryProgress(done: Int, total: Int) -> Double {
@@ -516,18 +625,30 @@ final class DownloadRunner: @unchecked Sendable {
     /// Signed CDN URLs expire (~48h), so the post is fetched again at download start and
     /// only the folder path is reported back to the app (never the CDN URLs).
     private func runGallery(job: DownloadJob, folder: URL, emit: @escaping @Sendable (DownloadUpdate) -> Void) async {
+        let loc = Localization.shared
         func send(
             _ state: DownloadJob.State,
             progress: Double? = nil,
             detail: String? = nil,
             path: String? = nil,
-            done: Int? = nil
+            done: Int? = nil,
+            kind: FailureKind? = nil,
+            technicalDetail: String? = nil
         ) {
-            emit(DownloadUpdate(id: job.id, state: state, progress: progress, detail: detail, outputPath: path, doneCount: done))
+            emit(DownloadUpdate(
+                id: job.id,
+                state: state,
+                progress: progress,
+                detail: detail,
+                outputPath: path,
+                doneCount: done,
+                failureKind: kind,
+                technicalDetail: technicalDetail
+            ))
         }
 
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        send(.preparing, progress: 0, detail: "تجهيز تنزيل الصور…", done: 0)
+        send(.preparing, progress: 0, detail: loc.t(.statusPreparingPhotos), done: 0)
 
         let raw = job.video.pageURL?.absoluteString
             ?? "https://www.tiktok.com/@_/video/\(job.video.id)"
@@ -540,24 +661,25 @@ final class DownloadRunner: @unchecked Sendable {
             post = try await TikTokService.fetch(link: link)
         } catch {
             if isCancelled() {
-                send(.cancelled, progress: 0, detail: "أُلغي التنزيل", done: 0)
+                send(.cancelled, progress: 0, detail: loc.t(.outcomeCancelled), done: 0)
                 return
             }
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            send(.failed(message), progress: 0, detail: "لم يكتمل", done: 0)
+            let kind = FailureClassification.kind(of: error, platform: .tiktok)
+            send(.failed(message), progress: 0, detail: loc.t(.statusIncomplete), done: 0, kind: kind)
             return
         }
 
         if isCancelled() {
-            send(.cancelled, progress: 0, detail: "أُلغي التنزيل", done: 0)
+            send(.cancelled, progress: 0, detail: loc.t(.outcomeCancelled), done: 0)
             return
         }
 
         let images = post.images
         let total = images.count
         guard total > 0 else {
-            let message = TikTokError.noMedia.errorDescription ?? "لم نجد صورًا في منشور تيك توك هذا."
-            send(.failed(message), progress: 0, detail: "لم يكتمل", done: 0)
+            let message = TikTokError.noMedia.errorDescription ?? loc.t(.errorTikTokNoMedia)
+            send(.failed(message), progress: 0, detail: loc.t(.statusIncomplete), done: 0, kind: .unavailable)
             return
         }
 
@@ -568,7 +690,7 @@ final class DownloadRunner: @unchecked Sendable {
         do {
             try FileManager.default.createDirectory(at: albumFolder, withIntermediateDirectories: true)
         } catch {
-            send(.failed("تعذّر إنشاء مجلد الصور في مجلد التنزيل."), progress: 0, detail: "لم يكتمل", done: 0)
+            send(.failed(loc.t(.errorGalleryFolder)), progress: 0, detail: loc.t(.statusIncomplete), done: 0, kind: .network)
             return
         }
 
@@ -577,21 +699,21 @@ final class DownloadRunner: @unchecked Sendable {
         for (offset, imageURL) in images.enumerated() {
             if isCancelled() {
                 send(.cancelled, progress: Self.galleryProgress(done: done, total: total),
-                     detail: "أُلغي التنزيل", path: folderPath, done: done)
+                     detail: loc.t(.outcomeCancelled), path: folderPath, done: done)
                 return
             }
             let fileName = TikTokService.imageFileName(index: offset + 1, ext: imageURL.pathExtension)
             guard let data = await downloadImage(from: imageURL) else {
                 if isCancelled() {
                     send(.cancelled, progress: Self.galleryProgress(done: done, total: total),
-                         detail: "أُلغي التنزيل", path: folderPath, done: done)
+                         detail: loc.t(.outcomeCancelled), path: folderPath, done: done)
                     return
                 }
                 continue
             }
             if isCancelled() {
                 send(.cancelled, progress: Self.galleryProgress(done: done, total: total),
-                     detail: "أُلغي التنزيل", path: folderPath, done: done)
+                     detail: loc.t(.outcomeCancelled), path: folderPath, done: done)
                 return
             }
             let file = albumFolder.appendingPathComponent(fileName)
@@ -609,14 +731,15 @@ final class DownloadRunner: @unchecked Sendable {
         }
 
         if Self.galleryComplete(done: done, total: total) {
-            send(.finished, progress: 1, detail: "اكتمل التنزيل", path: folderPath, done: done)
+            send(.finished, progress: 1, detail: loc.t(.statusDownloadComplete), path: folderPath, done: done)
         } else {
             let message = Self.galleryFailure(done: done, total: total)
             send(.failed(message),
                  progress: Self.galleryProgress(done: done, total: total),
                  detail: message,
                  path: folderPath,
-                 done: done)
+                 done: done,
+                 kind: nil)
         }
     }
 
@@ -695,6 +818,7 @@ final class DownloadRunner: @unchecked Sendable {
         let rawError: String?
         let path: String?
         let cancelled: Bool
+        let failureKind: FailureKind?
     }
 
     private func run(ytdlp: String, args: [String], platform: Platform, emit: @escaping @Sendable (DownloadJob.State, Double?, String?, String?) -> Void) async -> AttemptResult {
@@ -717,7 +841,14 @@ final class DownloadRunner: @unchecked Sendable {
             try handle.run()
         } catch {
             lock.lock(); process = nil; lock.unlock()
-            return AttemptResult(status: -1, error: error.localizedDescription, rawError: nil, path: nil, cancelled: false)
+            return AttemptResult(
+                status: -1,
+                error: error.localizedDescription,
+                rawError: nil,
+                path: nil,
+                cancelled: false,
+                failureKind: .missingTool
+            )
         }
 
         let emitter = UpdateEmitter(send: emit, platform: platform)
@@ -727,7 +858,7 @@ final class DownloadRunner: @unchecked Sendable {
                     await emitter.handle(line: line)
                 }
             } catch {
-                await emitter.handle(line: "ERROR: انقطعت قراءة مخرجات التنزيل.")
+                await emitter.handle(line: "ERROR: " + Localization.shared.t(.errorOutputInterrupted))
             }
         }
         let errTask = Task.detached(priority: .utility) {
@@ -753,7 +884,15 @@ final class DownloadRunner: @unchecked Sendable {
         let path = await emitter.finalPath
         let error = await emitter.lastError
         let rawError = await emitter.lastRawError
-        return AttemptResult(status: status, error: error, rawError: rawError, path: path, cancelled: wasCancelled)
+        let failureKind = await emitter.lastFailureKind
+        return AttemptResult(
+            status: status,
+            error: error,
+            rawError: rawError,
+            path: path,
+            cancelled: wasCancelled,
+            failureKind: failureKind
+        )
     }
 
     private func baseArguments(for job: DownloadJob, folder: URL) -> [String] {
@@ -842,10 +981,12 @@ final class DownloadRunner: @unchecked Sendable {
 actor UpdateEmitter {
     private let send: @Sendable (DownloadJob.State, Double?, String?, String?) -> Void
     private let platform: Platform?
-    /// The Arabic sentence shown to the user for the last `ERROR:` line.
+    /// The localized sentence shown to the user for the last `ERROR:` line.
     private(set) var lastError: String?
     /// The raw `ERROR:` line from yt-dlp, kept for retry/fallback decisions.
     private(set) var lastRawError: String?
+    /// Language-neutral kind classified from the raw `ERROR:` line.
+    private(set) var lastFailureKind: FailureKind?
     private(set) var finalPath: String?
     private var lastPercent = -1.0
     private var lastStage = ""
@@ -880,30 +1021,33 @@ actor UpdateEmitter {
             || line.hasPrefix("[ExtractAudio]") || line.hasPrefix("[Metadata]") {
             if lastStage != "processing" {
                 lastStage = "processing"
-                send(.processing, nil, "معالجة الملف النهائي…", nil)
+                send(.processing, nil, Localization.shared.t(.statusProcessing), nil)
             }
             return
         }
         if line.hasPrefix("ERROR:") {
             lastRawError = line
+            lastFailureKind = Metadata.failureKind(for: line, platform: platform)
             lastError = Metadata.processMessage(line, platform: platform)
         }
     }
 
     static func size(_ bytes: Double) -> String {
+        let loc = Localization.shared
         if bytes >= 1_048_576 {
-            return String(format: "%.1f", bytes / 1_048_576) + " م.ب"
+            return String(format: "%.1f ", bytes / 1_048_576) + loc.t(.unitMB)
         }
-        return String(format: "%.0f", bytes / 1024) + " ك.ب"
+        return String(format: "%.0f ", bytes / 1024) + loc.t(.unitKB)
     }
 
     static func detail(downloaded: Double, total: Double?, speed: Double?) -> String {
-        var text = "تم تنزيل \(size(downloaded))"
+        let loc = Localization.shared
+        var text = loc.format(.statusProgressNoTotal, size(downloaded))
         if let total, total > 0 {
-            text += " من \(size(total))"
+            text = loc.format(.statusProgressWithTotal, size(downloaded), size(total))
         }
         if let speed, speed > 0 {
-            text += " · \(size(speed))/ث"
+            text += " · " + loc.format(.statusBytesSpeed, size(speed))
         }
         return text
     }

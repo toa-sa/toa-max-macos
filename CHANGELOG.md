@@ -1,5 +1,40 @@
 # Changelog
 
+## v2.0 — 2026-12-25
+
+**TOA Max 2.0 — the Drop Card, the Shelf and a bilingual Arabic/English interface**
+
+### Added
+
+- **Drop Card (`⌥⌘V`)** — a floating, non-activating card (`NSPanel`, 360 pt wide) at the top corner of the active screen: right in Arabic, mirrored left in English. Capture a link with the global `⌥⌘V` hot key (Carbon `RegisterEventHotKey`, no extra permission), the menu-bar «Capture from clipboard» button, or by dropping a link on the card; the clipboard is never monitored in the background.
+  - States: **reading** the link → **ready** (thumbnail, platform badge, title, author · duration · size, and three quick format chips: Best = `Apple-MP4`, Top quality = `Max-MP4`, Audio only = `Audio-M4A`) → **downloading** (progress bar, percentage, speed/ETA or `3 of 7` photos, cancel) → **done** (Reveal, Play / Open folder for photo posts, close) or **failed/cancelled** (localized reason, Retry, «…» opens the Shelf).
+  - `Enter` starts the download with the chosen chip; `Esc` dismisses. A finished card hides after about 8 seconds unless the pointer is over it. A new capture replaces the card's content while the earlier job keeps running in the Shelf. No delete button on the card — deleting stays in the Shelf.
+  - The chips are a per-capture override only; saved defaults change in Settings.
+- **Shelf — the new main window** («الرف» / “Shelf”) replaces the sidebar, queue and library:
+  - **Omnibox** in the toolbar: «Search or paste a link…» filters the Recent grid by title/author as you type; a pasted link plus Enter inspects it. Beside it: Download/Check, `⌘K` palette and the inspector toggle.
+  - **Now**: active jobs as large cards with thumbnail, platform badge, status, progress bar and cancel; dashed drop tiles «Drop a link here» and «`⌥⌘V` from anywhere» when nothing is active; an inspecting spinner and localized inspect errors.
+  - **Recent**: three-column card grid with 16:9 thumbnail, platform badge, duration (or «Photos ×N»), title, meta line (format · quality · date), hover actions (play/open folder, reveal, delete), right-click menu (open, reveal, retry, delete, remove) and a short failure reason on failed cards.
+  - **Inspector** (`⌘⌥I`): preview, metadata, 2×2 format options, quality cap, speed (hidden for photo posts), destination folder and Start download — or for a finished/failed job its settings, localized reason and collapsible monospaced «Technical details» (raw `yt-dlp` output).
+  - **Footer**: shortcut hints (`⌥⌘V`, `⌘K`, `⌘⇧F`) and the destination folder.
+- **Bilingual Arabic/English** — Settings › General › Language: **Arabic** (default), **English**, **Automatic (system language)**. The switch is instant, with no relaunch: layout direction (RTL/LTR), locale, fonts and every string update together. Arabic uses RTL + Latin digits (`ar_SA@numbers=latn`); English uses technical, natural copy. Dates: `25 ديسمبر 2026 · 3:42 م` / `25 Dec 2026 · 3:42 PM`.
+- **Localized failure reasons** — new failures store a language-neutral `FailureKind` (`challenge`, `unavailable`, `unsupported`, `missingTool`, `timeout`, `network`, `formatMismatch`) and render in the current language live. Raw tool output is secondary, collapsed, monospaced and LTR. Legacy v1.6 Arabic messages in `history.json` stay as stored and remain readable.
+- New `Sources/Localization.swift`: `AppLanguage`/`ResolvedLanguage`, the flat `L10n.Key` table (Arabic + English for every key), `Localization` observable state persisted under `appLanguage`, failure kinds, count/date/theme/speed/quality helpers.
+
+### Retained from v1.6
+
+- All five platforms (YouTube, X, Facebook, Instagram, TikTok videos **and** watermark-free photo posts), the four formats, quality caps up to 8K, parallel speeds, automatic fallback format retry, local history (`history.json`, latest 80 jobs, back-compatible), command palette `⌘K`, menu-bar quick capture, three themes (automatic, light, charcoal) and the TOA identity.
+
+### Changed
+
+- `NewDownloadView.swift` and `LibraryView.swift` are replaced by `ShelfView.swift`; the sidebar and sidebar toggle are gone. The window title remains «الرف» / “Shelf”.
+- Command palette, menu-bar popover, menu commands, settings, drop card and Shelf are all localized; no Arabic literal remains outside `Localization.swift`.
+- Settings General now starts with the language picker, then appearance, folder and defaults.
+
+### Internal
+
+- Tests: `./Tests/run.sh` covers the localization table (no missing keys, both languages, no Arabic letters in English), language resolution/persistence, date stamps, count helpers, failure-kind round trip and legacy `history.json` decoding, the `DropCardModel` state machine, and an audit test that no hard-coded Arabic survives outside `Localization.swift`.
+- Version 2.0 (build 8). Installer: `TOA-Max-2.0-macOS.zip`.
+
 ## v1.6 — 2026-12-25
 
 TikTok support (videos and photo posts), bug fixes, and a bilingual public repository.

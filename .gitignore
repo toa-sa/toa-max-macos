@@ -4,3 +4,5 @@ build/
 derived/
 *.dmg
 dist/
+.worktrees/
+.superpowers/

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct InspectorView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Localization.self) private var loc
     @State private var pendingDelete: DownloadJob?
     @Environment(\.colorScheme) private var scheme
 
@@ -47,9 +48,9 @@ struct InspectorView: View {
                     Image(systemName: "sidebar.right")
                         .font(.system(size: 20, weight: .light))
                         .foregroundStyle(ToaCharcoal.textSecondary.opacity(0.5))
-                    Text("اختر تنزيلًا")
+                    Text(loc.t(.inspectorEmptyTitle))
                         .font(TOAFont.font(13, .semibold))
-                    Text("تظهر هنا التفاصيل والصيغة والجودة.")
+                    Text(loc.t(.inspectorEmptyHint))
                         .font(TOAFont.font(10.5))
                         .foregroundStyle(ToaCharcoal.textSecondary)
                 }
@@ -64,12 +65,12 @@ struct InspectorView: View {
 
     private func header(_ info: VideoInfo) -> some View {
         HStack(spacing: 6) {
-            Text("التفاصيل")
+            Text(loc.t(.inspectorDetails))
                 .font(TOAFont.font(12, .bold))
                 .foregroundStyle(ToaColor.brandHeading)
             Spacer()
             if isNew {
-                Text("جديد")
+                Text(loc.t(.inspectorNew))
                     .font(TOAFont.font(9, .semibold))
                     .foregroundStyle(ToaColor.brandGoldInk)
                     .padding(.horizontal, 7)
@@ -89,7 +90,8 @@ struct InspectorView: View {
                     .background(ToaCharcoal.textPrimary.opacity(0.05), in: .circle)
             }
             .buttonStyle(.plain)
-            .help("إغلاق المفتش")
+            .help(loc.t(.inspectorClose))
+            .accessibilityLabel(loc.t(.inspectorClose))
         }
     }
 
@@ -140,7 +142,7 @@ struct InspectorView: View {
 
     private var formats: some View {
         VStack(alignment: .leading, spacing: 6) {
-            label("الصيغة")
+            label(loc.t(.inspectorFormat))
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                 ForEach(MediaProfile.allCases) { profile in
                     Button {
@@ -154,7 +156,7 @@ struct InspectorView: View {
                                 Text(profile.name)
                                     .font(TOAFont.latin(9.5, .semibold))
                                     .lineLimit(1)
-                                Text(profile.shortHint)
+                                Text(loc.profileHint(profile))
                                     .font(TOAFont.font(8))
                                     .foregroundStyle(model.profile == profile ? ToaColor.Gold.s200.opacity(0.8) : ToaCharcoal.textSecondary)
                                     .lineLimit(1)
@@ -178,14 +180,14 @@ struct InspectorView: View {
 
     private var quality: some View {
         VStack(alignment: .leading, spacing: 6) {
-            label("أعلى جودة")
+            label(loc.t(.inspectorQuality))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
                 ForEach(QualityCap.allCases) { cap in
                     let available = cap == .maximum || (info?.heights.contains(cap.rawValue) ?? false)
                     Button {
                         model.quality = cap
                     } label: {
-                        Text(cap == .maximum ? "الأقصى" : cap.shortLabel)
+                        Text(loc.qualityShortLabel(cap))
                             .font(cap == .maximum ? TOAFont.font(9.5, model.quality == cap ? .semibold : .regular)
                                                   : TOAFont.latin(9, model.quality == cap ? .semibold : .regular))
                             .foregroundStyle(model.quality == cap ? ToaColor.Gold.s200
@@ -204,13 +206,13 @@ struct InspectorView: View {
 
     private var speed: some View {
         VStack(alignment: .leading, spacing: 6) {
-            label("السرعة")
+            label(loc.t(.inspectorSpeed))
             HStack(spacing: 4) {
                 ForEach(DownloadSpeed.allCases) { item in
                     Button {
                         model.speed = item
                     } label: {
-                        Text(item.title)
+                        Text(loc.speedTitle(item))
                             .font(TOAFont.font(9.5, model.speed == item ? .semibold : .regular))
                             .foregroundStyle(model.speed == item ? ToaColor.Gold.s200 : ToaCharcoal.textSecondary)
                             .frame(maxWidth: .infinity)
@@ -228,7 +230,7 @@ struct InspectorView: View {
         HStack(spacing: 6) {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 10))
-            Text("الصور تُحفظ بجودتها الأصلية، مرقّمة بالترتيب.")
+            Text(loc.t(.inspectorGalleryNote))
                 .font(TOAFont.font(9.5))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -241,28 +243,31 @@ struct InspectorView: View {
 
     private func jobSummary(_ job: DownloadJob) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            label("الإعدادات")
+            label(loc.t(.inspectorSettings))
             if job.isGallery == true {
-                summaryRow("النوع", "صور")
-                summaryRow("العدد", "\(job.mediaCount ?? job.video.imageCount ?? job.doneCount ?? 0)")
+                summaryRow(loc.t(.inspectorType), loc.t(.inspectorPhotos))
+                summaryRow(loc.t(.inspectorCount), "\(job.mediaCount ?? job.video.imageCount ?? job.doneCount ?? 0)")
             } else {
-                summaryRow("الصيغة", job.profile.name)
-                summaryRow("الجودة", job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
-                summaryRow("السرعة", job.speed.title)
+                summaryRow(loc.t(.inspectorFormat), job.profile.name)
+                summaryRow(loc.t(.inspectorQuality), loc.qualityLabel(job.quality))
+                summaryRow(loc.t(.inspectorSpeed), loc.speedTitle(job.speed))
             }
             if let finished = job.finishedAt {
-                summaryRow("التاريخ", finished.toaStamp)
+                summaryRow(loc.t(.inspectorDate), finished.stamp(loc.language))
             }
-            if let reason = job.outcomeDetail {
+            if let reason = job.localizedOutcome(loc), !reason.isEmpty {
                 reasonRow(job, reason)
+            }
+            if let technical = job.technicalDetail, !technical.isEmpty {
+                technicalDetails(technical)
             }
         }
     }
 
-    /// Failure/cancel reason block; wraps so the full Arabic sentence is readable.
+    /// Failure/cancel reason block; wraps so the full sentence is readable.
     private func reasonRow(_ job: DownloadJob, _ reason: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("السبب")
+            Text(loc.t(.inspectorReason))
                 .font(TOAFont.font(10))
                 .foregroundStyle(ToaCharcoal.textSecondary)
             Text(reason)
@@ -275,6 +280,30 @@ struct InspectorView: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .background(ToaCharcoal.background.opacity(0.55), in: .rect(cornerRadius: 6))
+    }
+
+    /// Raw tool output for a failed job; collapsed, monospaced and left-to-right.
+    private func technicalDetails(_ text: String) -> some View {
+        DisclosureGroup {
+            Text(text)
+                .font(ToaFont.mono(9.5))
+                .foregroundStyle(ToaCharcoal.textSecondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+                .environment(\.layoutDirection, .leftToRight)
+        } label: {
+            Text(loc.t(.inspectorTechnicalDetails))
+                .font(TOAFont.font(9.5, .semibold))
+                .foregroundStyle(ToaCharcoal.textSecondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(ToaCharcoal.background.opacity(0.55), in: .rect(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(ToaCharcoal.border.opacity(0.6), lineWidth: 0.8)
+        }
     }
 
     private func summaryRow(_ name: String, _ value: String) -> some View {
@@ -311,7 +340,7 @@ struct InspectorView: View {
             Button {
                 model.enqueue()
             } label: {
-                Label("ابدأ التنزيل", systemImage: "arrow.down.to.line.compact")
+                Label(loc.t(.actionStartDownload), systemImage: "arrow.down.to.line.compact")
                     .font(TOAFont.font(12, .bold))
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
@@ -325,7 +354,7 @@ struct InspectorView: View {
                     Button {
                         model.open(job)
                     } label: {
-                        Label("فتح", systemImage: "play.fill")
+                        Label(loc.t(.actionOpen), systemImage: "play.fill")
                             .font(TOAFont.font(10.5, .bold))
                             .padding(.horizontal, 12)
                             .frame(height: 28)
@@ -337,7 +366,7 @@ struct InspectorView: View {
                     Button {
                         model.reveal(job)
                     } label: {
-                        Label("إظهار", systemImage: "folder")
+                        Label(loc.t(.actionReveal), systemImage: "folder")
                             .font(TOAFont.font(10.5))
                             .padding(.horizontal, 10)
                             .frame(height: 28)
@@ -346,7 +375,7 @@ struct InspectorView: View {
                     }
                     .buttonStyle(.plain)
                 } else if case .failed = job.state {
-                    Button("إعادة المحاولة") { model.retry(job) }
+                    Button(loc.t(.actionRetry)) { model.retry(job) }
                         .font(TOAFont.font(10.5, .bold))
                 }
 
@@ -355,7 +384,7 @@ struct InspectorView: View {
                 Button {
                     pendingDelete = job
                 } label: {
-                    Label("حذف", systemImage: "trash")
+                    Label(loc.t(.actionDelete), systemImage: "trash")
                         .font(TOAFont.font(10.5))
                         .padding(.horizontal, 10)
                         .frame(height: 28)

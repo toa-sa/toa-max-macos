@@ -28,8 +28,9 @@ enum XService {
     private static let endpoint = "https://api.fxtwitter.com/status/"
 
     static func fetch(tweetID: String) async throws -> XPost {
+        let loc = Localization.shared
         guard let url = URL(string: endpoint + tweetID) else {
-            throw EngineError.failed("رابط X غير صالح.")
+            throw EngineError.failed(loc.t(.errorXInvalidLink))
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
@@ -40,19 +41,19 @@ enum XService {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw EngineError.failed("تعذّر الاتصال بخدمة X. تحقق من الشبكة وحاول مرة أخرى.")
+            throw EngineError.failed(loc.t(.errorXConnection))
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let code = (root["code"] as? Int) ?? status
         guard status == 200, code == 200, let tweet = root["tweet"] as? [String: Any] else {
             if status == 404 || code == 404 {
-                throw EngineError.failed("المنشور غير موجود في X أو أنه محذوف.")
+                throw EngineError.failed(loc.t(.errorXPostNotFound))
             }
             if status == 401 || status == 403 || code == 401 || code == 403 {
-                throw EngineError.failed("هذا المنشور في X غير متاح للعامة.")
+                throw EngineError.failed(loc.t(.errorXNotPublic))
             }
-            throw EngineError.failed("تعذّر قراءة منشور X. تحقق من الرابط وحاول مرة أخرى.")
+            throw EngineError.failed(loc.t(.errorXPostRead))
         }
 
         let id = (tweet["id"] as? String) ?? tweetID

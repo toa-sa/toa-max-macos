@@ -497,7 +497,21 @@ let cancelledGalleryJob = DownloadJob(
     doneCount: 4
 )
 expect("cancelled gallery row shows done of total",
-       cancelledGalleryJob.outcomeDetail == "أُلغي التنزيل · 4 من 7 صورة")
+       cancelledGalleryJob.outcomeDetail == "أُلغي التنزيل · 4/7")
+
+// A cancelled job with no stored detail uses the neutral (non-Arabic) fallback;
+// UI rendering goes through localizedOutcome in the current language.
+let neutralCancelledJob = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .cancelled,
+    finishedAt: Date(),
+    doneCount: 4
+)
+expect("cancelled neutral fallback",
+       neutralCancelledJob.outcomeDetail == "Download cancelled · 4/7")
 
 let failedVideoJob = DownloadJob(
     video: plainVideo,
@@ -524,5 +538,601 @@ expect("download folder must be a directory", DownloadFolderStore.load(defaults:
 try? FileManager.default.removeItem(at: folderURL)
 folderDefaults.removePersistentDomain(forName: folderSuiteName)
 expect("missing download folder ignored", DownloadFolderStore.load(defaults: folderDefaults) == nil)
+
+// MARK: - Localization (Task 1)
+
+extension String {
+    /// True when the string contains any Arabic letter (Arabic Unicode letter blocks).
+    var containsArabicLetters: Bool {
+        unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (0x0621...0x064A).contains(v)
+                || (0x0671...0x06D3).contains(v)
+                || (0x06FA...0x06FF).contains(v)
+                || (0x0750...0x077F).contains(v)
+                || (0x08A0...0x08FF).contains(v)
+                || (0xFB50...0xFDFF).contains(v)
+                || (0xFE70...0xFEFF).contains(v)
+        }
+    }
+}
+
+let locAr = Localization(defaults: UserDefaults(suiteName: "test.loc.\(UUID())")!, preferred: ["ar-SA"])
+let locEn = Localization(defaults: UserDefaults(suiteName: "test.loc.\(UUID())")!, preferred: ["en-US"])
+expect("default language arabic", locAr.language == .arabic)
+expect("default setting is arabic", Localization(defaults: UserDefaults(suiteName: "test.loc.default.\(UUID())")!, preferred: ["en-US"]).setting == .arabic)
+expect("AppLanguage raw values", AppLanguage.allCases.map(\.rawValue) == ["system", "arabic", "english"])
+locEn.setting = .english
+expect("switch to english", locEn.language == .english)
+expect("english copy", locEn.t(.appName) == "TOA Max" && !locEn.t(.appTagline).isEmpty)
+expect("arabic copy", locAr.t(.appName) == "TOA Max" && locAr.t(.appTagline) == "تنزيل الفيديو من كل المنصات")
+expect("lang system labels", L10n.text(.langSystem, .arabic) == "تلقائي (حسب لغة النظام)" && L10n.text(.langSystem, .english) == "Automatic (system language)")
+expect("lang arabic labels", L10n.text(.langArabic, .arabic) == "العربية" && L10n.text(.langArabic, .english) == "Arabic")
+expect("lang english labels", L10n.text(.langEnglish, .arabic) == "English" && L10n.text(.langEnglish, .english) == "English")
+expect("localization table has no missing keys", L10n.missingKeys().isEmpty)
+expect("every key has both languages", L10n.Key.allCases.allSatisfy { !L10n.text($0, .arabic).isEmpty && !L10n.text($0, .english).isEmpty })
+expect("no arabic letters in english", L10n.Key.allCases.allSatisfy { !L10n.text($0, .english).containsArabicLetters })
+expect("arabic table is mainly arabic", L10n.text(.appTagline, .arabic).containsArabicLetters)
+expect("no english-only duplicate trick", L10n.text(.langEnglish, .arabic) == "English")
+expect("resolve system ar", Localization.resolve(.system, preferred: ["ar-SA"]) == .arabic)
+expect("resolve system ar prefix case-insensitive", Localization.resolve(.system, preferred: ["AR", "en-US"]) == .arabic)
+expect("resolve system en", Localization.resolve(.system, preferred: ["en-US"]) == .english)
+expect("resolve unknown → english", Localization.resolve(.system, preferred: ["fr-FR"]) == .english)
+expect("resolve empty → english", Localization.resolve(.system, preferred: []) == .english)
+expect("resolve explicit ar", Localization.resolve(.arabic, preferred: ["en-US"]) == .arabic)
+expect("resolve explicit en", Localization.resolve(.english, preferred: ["ar-SA"]) == .english)
+expect("ar count", locAr.downloaded(done: 3, total: 7) == "تم تنزيل 3 من 7 صور")
+expect("en count", locEn.downloaded(done: 3, total: 7) == "Downloaded 3 of 7 photos")
+expect("ar partial", locAr.partial(done: 3, total: 7) == "نُزّلت 3 من 7 صور")
+expect("en partial", locEn.partial(done: 3, total: 7) == "Only 3 of 7 photos downloaded")
+expect("ar photos count", locAr.photosCount(7) == "صور ×7")
+expect("en photos count", locEn.photosCount(7) == "Photos ×7")
+expect("ar locale identifier", locAr.localeIdentifier == "ar_SA@numbers=latn" && locAr.isRTL)
+expect("en locale identifier", locEn.localeIdentifier == "en_US" && !locEn.isRTL)
+let fixed = Date(timeIntervalSince1970: 1798369200) // 2026-12-25 03:00 UTC
+expect("ar stamp has arabic month", fixed.stamp(.arabic).contains("ديسمبر") && fixed.stamp(.arabic).contains("2026"))
+expect("en stamp", fixed.stamp(.english).contains("Dec") && fixed.stamp(.english).contains("2026"))
+expect("toaStamp wrapper matches arabic stamp", fixed.toaStamp == fixed.stamp(.arabic))
+expect("en stamp format", fixed.stamp(.english).range(of: #"^\d{1,2} [A-Z][a-z]{2} 2026 · \d{1,2}:\d{2} (AM|PM)$"#, options: .regularExpression) != nil)
+// persistence
+let suite = UserDefaults(suiteName: "test.loc.persist.\(UUID())")!
+let first = Localization(defaults: suite, preferred: ["en-US"]); first.setting = .english
+expect("persisted", Localization(defaults: suite, preferred: ["ar-SA"]).language == .english)
+expect("persistence key", suite.string(forKey: Localization.defaultsKey) == "english")
+first.setting = .system
+expect("persisted system resolves via preferred", Localization(defaults: suite, preferred: ["en-US"]).language == .english)
+expect("shared exposes defaultsKey", Localization.defaultsKey == "appLanguage")
+
+// MARK: - Localized failure model and pipeline (Task 2)
+
+// Legacy v1.6 JSON (no failureKind / technicalDetail keys) still decodes.
+let plainEncoded = try! JSONEncoder().encode(plainJob)
+if var v16Dict = try! JSONSerialization.jsonObject(with: plainEncoded) as? [String: Any] {
+    v16Dict.removeValue(forKey: "failureKind")
+    v16Dict.removeValue(forKey: "technicalDetail")
+    let v16Data = try! JSONSerialization.data(withJSONObject: v16Dict)
+    let legacyDecoded = try? JSONDecoder().decode(DownloadJob.self, from: v16Data)
+    expect("legacy v1.6 job decodes without failure fields",
+           legacyDecoded != nil
+            && legacyDecoded?.failureKind == nil
+            && legacyDecoded?.technicalDetail == nil)
+} else {
+    expect("v1.6 job fixture", false)
+}
+
+// Round trip with a failure kind.
+var challengeJob = DownloadJob(
+    video: plainVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("نص عربي قديم"),
+    detail: "لم يكتمل",
+    finishedAt: Date()
+)
+challengeJob.failureKind = .challenge
+challengeJob.technicalDetail = "ERROR: [TikTok] Captcha challenge"
+let failureRoundTrip = try? JSONDecoder().decode(DownloadJob.self, from: JSONEncoder().encode(challengeJob))
+expect("failure kind round trip",
+       failureRoundTrip?.failureKind == .challenge
+        && failureRoundTrip?.technicalDetail == "ERROR: [TikTok] Captcha challenge")
+
+// Localized outcome uses the kind, not the stored Arabic sentence.
+expect("localized outcome ar uses kind",
+       challengeJob.localizedOutcome(locAr) == "تيك توك عرض تحققًا — أعد المحاولة بعد دقيقة.")
+expect("localized outcome en uses kind",
+       challengeJob.localizedOutcome(locEn) == "TikTok asked for verification — try again in a minute.")
+
+// Legacy failed job (no kind) shows its stored detail unchanged in both languages.
+let legacyFailedJob = DownloadJob(
+    video: plainVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("سبب قديم"),
+    detail: "سبب قديم",
+    finishedAt: Date()
+)
+expect("legacy failed outcome ar unchanged", legacyFailedJob.localizedOutcome(locAr) == "سبب قديم")
+expect("legacy failed outcome en unchanged", legacyFailedJob.localizedOutcome(locEn) == "سبب قديم")
+
+// Failed gallery job without a kind falls to the localized partial count.
+let partialGalleryFailed = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("نُزّلت 3 من 7 صورة"),
+    detail: "نُزّلت 3 من 7 صورة",
+    finishedAt: Date(),
+    doneCount: 3
+)
+expect("gallery failed localized partial ar",
+       partialGalleryFailed.localizedOutcome(locAr) == locAr.partial(done: 3, total: 7))
+expect("gallery failed localized partial en",
+       partialGalleryFailed.localizedOutcome(locEn) == locEn.partial(done: 3, total: 7))
+
+// Cancelled outcome localizes, including the gallery count.
+let cancelledGalleryEn = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .cancelled,
+    detail: "أُلغي التنزيل",
+    finishedAt: Date(),
+    doneCount: 3
+)
+expect("cancelled gallery localized ar",
+       cancelledGalleryEn.localizedOutcome(locAr) == "أُلغي التنزيل · 3 من 7 صورة")
+expect("cancelled gallery localized en",
+       cancelledGalleryEn.localizedOutcome(locEn) == "Download cancelled · 3 of 7 photos")
+let cancelledVideo = DownloadJob(
+    video: plainVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .cancelled,
+    detail: "أُلغي التنزيل",
+    finishedAt: Date()
+)
+expect("cancelled video localized ar", cancelledVideo.localizedOutcome(locAr) == "أُلغي التنزيل")
+expect("cancelled video localized en", cancelledVideo.localizedOutcome(locEn) == "Download cancelled")
+expect("finished localized outcome is nil", galleryRoundTrip?.localizedOutcome(locEn) == nil)
+
+// Failure copy for every kind in both languages.
+expect("failure copy ar challenge", locAr.failure(.challenge) == "تيك توك عرض تحققًا — أعد المحاولة بعد دقيقة.")
+expect("failure copy en challenge", locEn.failure(.challenge) == "TikTok asked for verification — try again in a minute.")
+expect("failure copy ar unavailable", locAr.failure(.unavailable) == "هذا المنشور غير متاح أو خاص.")
+expect("failure copy en unavailable", locEn.failure(.unavailable) == "This post is unavailable or private.")
+expect("failure copy ar unsupported", locAr.failure(.unsupported) == "هذا الرابط غير مدعوم. الصق رابط منشور فيديو أو صور.")
+expect("failure copy en unsupported", locEn.failure(.unsupported) == "This link isn't supported. Paste a video or photo post link.")
+expect("failure copy ar missingTool", locAr.failure(.missingTool) == "الأداة غير مثبتة. ثبّتها بالأمر brew install yt-dlp ffmpeg deno.")
+expect("failure copy en missingTool", locEn.failure(.missingTool) == "A required tool is missing. Install it with: brew install yt-dlp ffmpeg deno.")
+expect("failure copy ar timeout", locAr.failure(.timeout) == "انتهت مهلة الاتصال. تحقق من الشبكة وحاول مرة أخرى.")
+expect("failure copy en timeout", locEn.failure(.timeout) == "The connection timed out. Check your network and try again.")
+expect("failure copy ar network", locAr.failure(.network) == "تعذّر إكمال التنزيل. أعد المحاولة.")
+expect("failure copy en network", locEn.failure(.network) == "The download couldn't finish. Try again.")
+expect("failure copy ar formatMismatch", locAr.failure(.formatMismatch) == "تغيّرت صيغة الموقع، نعيد المحاولة بصيغة بديلة…")
+expect("failure copy en formatMismatch", locEn.failure(.formatMismatch) == "The site's formats changed; retrying with a fallback format…")
+expect("failure kind raw values",
+       FailureKind.allCases.map(\.rawValue) == ["challenge", "unavailable", "unsupported", "missingTool", "timeout", "network", "formatMismatch"])
+
+// Classifier from raw yt-dlp stderr / message.
+expect("classifier format mismatch",
+       Metadata.failureKind(for: "Requested format is not available", platform: nil) == .formatMismatch)
+expect("classifier no video formats",
+       Metadata.failureKind(for: "ERROR: no video formats found", platform: nil) == .formatMismatch)
+expect("classifier unsupported url",
+       Metadata.failureKind(for: "unsupported url", platform: .tiktok) == .unsupported)
+expect("classifier tiktok challenge",
+       Metadata.failureKind(for: "ERROR: [TikTok] 7722780826282298644: Captcha challenge", platform: .tiktok) == .challenge)
+expect("classifier tiktok verify",
+       Metadata.failureKind(for: "ERROR: [TikTok] Verify to continue on tiktok.com", platform: .tiktok) == .challenge)
+expect("classifier tiktok unavailable",
+       Metadata.failureKind(for: "ERROR: [TikTok] status code 10204", platform: .tiktok) == .unavailable)
+expect("classifier tiktok certificate is not challenge",
+       Metadata.failureKind(for: "ERROR: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed", platform: .tiktok) != .challenge)
+expect("classifier timeout",
+       Metadata.failureKind(for: "ERROR: The read operation timed out", platform: nil) == .timeout)
+expect("classifier missing tool",
+       Metadata.failureKind(for: "ERROR: ffmpeg not found. Please install it", platform: nil) == .missingTool)
+expect("classifier empty is nil", Metadata.failureKind(for: "   ", platform: nil) == nil)
+
+// processMessage still equals the pinned Arabic copy (single source via L10n keys).
+expect("processMessage tiktok challenge matches failure key",
+       Metadata.processMessage("ERROR: Captcha challenge", platform: .tiktok) == L10n.text(.failureChallenge, .arabic))
+expect("processMessage tiktok generic still pinned",
+       Metadata.processMessage("ERROR: ffmpeg not found. Please install it", platform: .tiktok) == ttGeneric)
+expect("processMessage tiktok unsupported still pinned",
+       Metadata.processMessage("ERROR: Unsupported URL: https://www.tiktok.com/@u/photo/123", platform: .tiktok) == ttUnsupported)
+
+// UpdateEmitter records the failure kind from raw stderr.
+let kindEmitter = UpdateEmitter(send: { _, _, _, _ in }, platform: .tiktok)
+await kindEmitter.handle(line: "ERROR: [TikTok] 7722780826282298644: Captcha challenge")
+let trackedKind = await kindEmitter.lastFailureKind
+expect("emitter records failure kind", trackedKind == .challenge)
+
+// DownloadUpdate keeps old call sites compiling and exposes the new fields.
+let plainUpdate = DownloadUpdate(id: UUID(), state: .failed("x"), progress: 0, detail: nil, outputPath: nil)
+expect("download update failure fields default nil",
+       plainUpdate.failureKind == nil && plainUpdate.technicalDetail == nil)
+
+// MARK: - Fix round 1: legacy gallery failures and terminal format mismatch
+
+// A legacy failed gallery job with zero progress must show its stored reason,
+// not a partial count.
+let legacyGalleryFailedZero = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("سبب قديم"),
+    detail: "سبب قديم",
+    finishedAt: Date(),
+    doneCount: 0
+)
+expect("legacy gallery failed zero progress ar keeps stored reason",
+       legacyGalleryFailedZero.localizedOutcome(locAr) == "سبب قديم")
+expect("legacy gallery failed zero progress en keeps stored reason",
+       legacyGalleryFailedZero.localizedOutcome(locEn) == "سبب قديم")
+
+// Empty state message falls back to the stored detail, then to network copy.
+let legacyGalleryEmptyMessage = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed(""),
+    detail: "سبب قديم",
+    finishedAt: Date(),
+    doneCount: 0
+)
+expect("legacy gallery failed empty message falls back to detail",
+       legacyGalleryEmptyMessage.localizedOutcome(locEn) == "سبب قديم")
+let legacyGalleryNoReason = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed(""),
+    detail: "",
+    finishedAt: Date(),
+    doneCount: 0
+)
+expect("legacy gallery failed with no reason falls back to network",
+       legacyGalleryNoReason.localizedOutcome(locAr) == locAr.failure(.network))
+
+// Partial gallery failure with progress still renders the localized partial count.
+let partialGalleryStillPartial = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("نُزّلت 3 من 7 صورة"),
+    detail: "نُزّلت 3 من 7 صورة",
+    finishedAt: Date(),
+    doneCount: 3
+)
+expect("partial gallery with progress still uses partial ar",
+       partialGalleryStillPartial.localizedOutcome(locAr) == locAr.partial(done: 3, total: 7))
+expect("partial gallery with progress still uses partial en",
+       partialGalleryStillPartial.localizedOutcome(locEn) == locEn.partial(done: 3, total: 7))
+
+// A terminal `.formatMismatch` must not show the "retrying…" copy.
+let terminalFormatJob = DownloadJob(
+    video: plainVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("الرسالة الأصلية"),
+    detail: "لم يكتمل",
+    finishedAt: Date(),
+    failureKind: .formatMismatch
+)
+expect("failed format mismatch renders network ar",
+       terminalFormatJob.localizedOutcome(locAr) == locAr.failure(.network)
+        && terminalFormatJob.localizedOutcome(locAr) != locAr.failure(.formatMismatch))
+expect("failed format mismatch renders network en",
+       terminalFormatJob.localizedOutcome(locEn) == locEn.failure(.network)
+        && terminalFormatJob.localizedOutcome(locEn) != locEn.failure(.formatMismatch))
+expect("terminal failure kind maps format mismatch to network",
+       DownloadRunner.terminalFailureKind(.formatMismatch) == .network
+        && DownloadRunner.terminalFailureKind(nil) == .network
+        && DownloadRunner.terminalFailureKind(.challenge) == .challenge)
+
+// MARK: - Task 3: Drop card model (firstURL, mapping, capture, sync)
+
+expect("firstURL extracts from prose",
+       LinkParser.firstURL(in: "شوف هذا المقطع https://www.tiktok.com/@u/photo/7684712891978665249?_r=1 جميل")
+        == "https://www.tiktok.com/@u/photo/7684712891978665249?_r=1")
+expect("firstURL none", LinkParser.firstURL(in: "no link here") == nil)
+expect("firstURL plain url", LinkParser.firstURL(in: "https://vm.tiktok.com/ZMabc123/") == "https://vm.tiktok.com/ZMabc123/")
+expect("firstURL short in text", LinkParser.firstURL(in: "https://vm.tiktok.com/ZMabc123/ ok") == "https://vm.tiktok.com/ZMabc123/")
+expect("firstURL trims trailing paren and period",
+       LinkParser.firstURL(in: "(شاهد https://www.tiktok.com/@u/video/7722780826282298644).") == "https://www.tiktok.com/@u/video/7722780826282298644")
+expect("firstURL trims arabic comma",
+       LinkParser.firstURL(in: "https://vm.tiktok.com/ZMabc123/، ثم") == "https://vm.tiktok.com/ZMabc123/")
+expect("firstURL picks first of several",
+       LinkParser.firstURL(in: "https://vm.tiktok.com/ZMabc123/ https://vt.tiktok.com/ZSdef456/") == "https://vm.tiktok.com/ZMabc123/")
+expect("firstURL keeps http scheme", LinkParser.firstURL(in: "http://example.com/a") == "http://example.com/a")
+
+expect("card choice best maps apple mp4", CardProfileChoice.best.profile == .appleMP4)
+expect("card choice best quality maps max mp4", CardProfileChoice.bestQuality.profile == .maxMP4)
+expect("card choice audio only maps m4a", CardProfileChoice.audioOnly.profile == .audioM4A)
+
+struct DropCardStubError: Error {}
+
+let cardFixedInfo = VideoInfo(
+    id: "7622222222222222222",
+    title: "Card Fixture",
+    channel: "tester",
+    duration: 20,
+    thumbnail: nil,
+    viewCount: 100,
+    heights: [1080],
+    pageURL: URL(string: "https://www.tiktok.com/@u/photo/7622222222222222222"),
+    platform: .tiktok,
+    imageCount: 3
+)
+
+let card = DropCardModel(localization: locAr) { link in
+    if link.id.hasPrefix("88") { throw DropCardStubError() }
+    return cardFixedInfo
+}
+expect("card starts hidden", card.phase == .hidden && card.info == nil && card.jobID == nil && card.message == nil)
+
+await card.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
+expect("card capture ready", card.phase == .ready)
+expect("card capture info", card.info == cardFixedInfo)
+expect("card capture link", card.link?.platform == .tiktok && card.link?.isPhotoPost == true)
+expect("card capture default choice best", card.choice == .best)
+expect("card capture clears message", card.message == nil)
+expect("card capture keeps jobID nil", card.jobID == nil)
+
+await card.capture("hello no link")
+expect("card capture without url hides", card.phase == .hidden)
+expect("card capture without url keeps info", card.info == cardFixedInfo)
+
+await card.capture("https://www.tiktok.com/@u/photo/8822222222222222222")
+expect("card capture fetch failure phase", card.phase == .failed)
+expect("card capture fetch failure message", card.message == locAr.failure(.network))
+expect("card capture failure clears info", card.info == nil)
+
+await card.capture("https://example.com/not-a-post")
+expect("card capture unsupported link fails", card.phase == .failed)
+expect("card capture unsupported message", card.message == locAr.t(.failureUnsupported))
+
+let cardEn = DropCardModel(localization: locEn) { _ in throw DropCardStubError() }
+await cardEn.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
+expect("card english failure message", cardEn.phase == .failed && cardEn.message == locEn.failure(.network))
+
+// AppModel test seam: isolated defaults, no history, no real download runner.
+let cardDefaults = UserDefaults(suiteName: "test.card.appmodel.\(UUID())")!
+var launchedJobs: [DownloadJob] = []
+let cardModel = AppModel(defaults: cardDefaults, usesHistory: false, jobLauncher: { launchedJobs.append($0) })
+cardModel.urlText = "keep-this-text"
+cardModel.quality = .k1080
+cardModel.speed = .turbo
+
+await card.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
+card.choose(.bestQuality)
+expect("card choose updates choice", card.choice == .bestQuality)
+card.startDownload(using: cardModel)
+let firstJobID = card.jobID
+expect("card start sets phase downloading", card.phase == .downloading)
+expect("card start stores job id", firstJobID != nil)
+expect("card start enqueues one job", cardModel.jobs.count == 1)
+expect("card start launches job", launchedJobs.count == 1 && launchedJobs.first?.id == firstJobID)
+if let firstJob = cardModel.jobs.first {
+    expect("card job id matches", firstJob.id == firstJobID)
+    expect("card job profile override", firstJob.profile == .maxMP4)
+    expect("card job uses saved quality and speed", firstJob.quality == .k1080 && firstJob.speed == .turbo)
+}
+expect("card start does not touch model fields",
+       cardModel.urlText == "keep-this-text" && cardModel.info == nil
+        && cardModel.selectedJobID == nil && cardModel.profile == .originalMKV
+        && cardModel.quality == .k1080 && cardModel.speed == .turbo)
+expect("card start does not write saved defaults",
+       cardDefaults.string(forKey: "defaultProfile") == nil)
+
+// A new capture while downloading resets the card; the old job keeps running in AppModel.
+let firstJobSnapshot = cardModel.jobs[0]
+await card.capture("https://www.tiktok.com/@u/video/7722780826282298644")
+expect("card new capture replaces card state", card.phase == .ready)
+expect("card new capture link id", card.link?.id == "7722780826282298644")
+expect("card new capture clears job id", card.jobID == nil)
+expect("card new capture info updated", card.info == cardFixedInfo)
+expect("card new capture resets choice", card.choice == .best)
+expect("old job keeps running in model",
+       cardModel.jobs.count == 1 && cardModel.jobs[0].id == firstJobSnapshot.id
+        && cardModel.jobs[0].state == firstJobSnapshot.state)
+
+card.startDownload(using: cardModel)
+let secondJobID = card.jobID
+expect("card second download enqueues at front",
+       cardModel.jobs.count == 2 && cardModel.jobs[0].id == secondJobID && secondJobID != firstJobID)
+
+func syncJob(_ id: UUID, _ state: DownloadJob.State, failureKind: FailureKind? = nil) -> DownloadJob {
+    DownloadJob(id: id, video: plainVideo, profile: .appleMP4, quality: .k1080, speed: .turbo,
+                state: state, failureKind: failureKind)
+}
+card.sync(with: syncJob(firstJobSnapshot.id, .failed("قديم")))
+expect("card sync ignores foreign job", card.phase == .downloading)
+card.sync(with: syncJob(secondJobID!, .preparing))
+expect("card sync preparing is downloading", card.phase == .downloading)
+card.sync(with: syncJob(secondJobID!, .processing))
+expect("card sync processing is downloading", card.phase == .downloading)
+card.sync(with: syncJob(secondJobID!, .finished))
+expect("card sync finished", card.phase == .finished && card.message == nil)
+card.sync(with: nil)
+expect("card sync nil keeps phase", card.phase == .finished)
+card.sync(with: syncJob(secondJobID!, .failed("legacy text"), failureKind: .challenge))
+expect("card sync failed localizes message", card.phase == .failed && card.message == locAr.failure(.challenge))
+card.sync(with: syncJob(secondJobID!, .cancelled))
+expect("card sync cancelled", card.phase == .cancelled && card.message == locAr.t(.outcomeCancelled))
+card.dismiss()
+expect("card dismiss hides and keeps job id", card.phase == .hidden && card.jobID == secondJobID)
+
+await card.capture("https://www.tiktok.com/@u/video/7722780826282298644")
+expect("card ready before handoff", card.phase == .ready)
+let handedInfo = card.handOff()
+expect("card handoff hides and returns info", card.phase == .hidden && handedInfo == cardFixedInfo)
+expect("card handoff with no info returns nil", DropCardModel(localization: locAr).handOff() == nil)
+
+// Existing AppModel.enqueue() behavior is preserved by the refactor.
+cardModel.info = cardFixedInfo
+cardModel.profile = .audioM4A
+cardModel.enqueue()
+expect("legacy enqueue inserts and selects",
+       cardModel.jobs.count == 3 && cardModel.selectedJobID == cardModel.jobs[0].id)
+expect("legacy enqueue clears info and uses profile",
+       cardModel.info == nil && cardModel.jobs[0].profile == .audioM4A)
+
+// MARK: - Task 3 fix round 1: dismissed / handed-off card stays hidden
+
+// After dismiss, sync updates for the still-running job must not resurrect the card.
+let hiddenCard = DropCardModel(localization: locAr) { _ in cardFixedInfo }
+let hiddenDefaults = UserDefaults(suiteName: "test.card.hidden.\(UUID())")!
+var hiddenLaunched: [UUID] = []
+let hiddenModel = AppModel(defaults: hiddenDefaults, usesHistory: false, jobLauncher: { hiddenLaunched.append($0.id) })
+
+await hiddenCard.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
+expect("hidden card ready before start", hiddenCard.phase == .ready)
+hiddenCard.startDownload(using: hiddenModel)
+let hiddenJobID = hiddenCard.jobID
+expect("hidden card downloading with job", hiddenCard.phase == .downloading && hiddenJobID != nil)
+
+hiddenCard.dismiss()
+expect("hidden card dismiss hides", hiddenCard.phase == .hidden && hiddenCard.jobID == hiddenJobID)
+hiddenCard.sync(with: syncJob(hiddenJobID!, .downloading))
+expect("hidden card sync downloading keeps hidden", hiddenCard.phase == .hidden)
+hiddenCard.sync(with: syncJob(hiddenJobID!, .finished))
+expect("hidden card sync finished keeps hidden", hiddenCard.phase == .hidden)
+hiddenCard.sync(with: syncJob(hiddenJobID!, .failed("x"), failureKind: .challenge))
+expect("hidden card sync failed keeps hidden", hiddenCard.phase == .hidden && hiddenCard.message == nil)
+
+// A later capture after dismiss still works and can start a new download.
+await hiddenCard.capture("https://www.tiktok.com/@u/video/7722780826282298644")
+expect("hidden card new capture after dismiss ready", hiddenCard.phase == .ready)
+hiddenCard.startDownload(using: hiddenModel)
+let secondHiddenJobID = hiddenCard.jobID
+expect("hidden card new download resumes downloading",
+       hiddenCard.phase == .downloading && secondHiddenJobID != nil && secondHiddenJobID != hiddenJobID)
+
+// After handOff, sync updates for the old job also keep the card hidden.
+expect("hidden card handoff returns info", hiddenCard.handOff() == cardFixedInfo)
+expect("hidden card handoff hides", hiddenCard.phase == .hidden)
+hiddenCard.sync(with: syncJob(secondHiddenJobID!, .downloading))
+hiddenCard.sync(with: syncJob(secondHiddenJobID!, .finished))
+expect("hidden card sync after handoff keeps hidden", hiddenCard.phase == .hidden)
+
+// A new capture after handOff still works.
+await hiddenCard.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
+expect("hidden card capture after handoff ready", hiddenCard.phase == .ready)
+
+// MARK: - Task 4: dismissing while capturing keeps the card hidden
+
+let slowCard = DropCardModel(localization: locAr) { _ in
+    try await Task.sleep(for: .milliseconds(150))
+    return cardFixedInfo
+}
+let slowTask = Task { await slowCard.capture("https://www.tiktok.com/@u/photo/7622222222222222222") }
+try? await Task.sleep(for: .milliseconds(40))
+expect("slow capture reports capturing", slowCard.phase == .capturing)
+slowCard.dismiss()
+await slowTask.value
+expect("dismiss during capturing keeps card hidden", slowCard.phase == .hidden && slowCard.info == nil)
+
+let slowFailCard = DropCardModel(localization: locAr) { _ in
+    try await Task.sleep(for: .milliseconds(150))
+    throw DropCardStubError()
+}
+let slowFailTask = Task { await slowFailCard.capture("https://www.tiktok.com/@u/photo/7622222222222222222") }
+try? await Task.sleep(for: .milliseconds(40))
+slowFailCard.dismiss()
+await slowFailTask.value
+expect("dismiss during capturing hides late failure", slowFailCard.phase == .hidden && slowFailCard.message == nil)
+
+await slowCard.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
+expect("capture works again after cancelled capture", slowCard.phase == .ready && slowCard.info == cardFixedInfo)
+
+// MARK: - Task 6: language change clears transient state
+
+let langDefaults = UserDefaults(suiteName: "test.langchange.\(UUID())")!
+let langModel = AppModel(defaults: langDefaults, usesHistory: false, jobLauncher: { _ in })
+langModel.inspectError = "old error"
+langModel.inspectFailureKind = .network
+langModel.showPalette = true
+langModel.languageChanged()
+expect("language change clears inspect error and palette",
+       langModel.inspectError == nil && langModel.inspectFailureKind == nil && langModel.showPalette == false)
+
+// MARK: - Task 6: bilingual source audit
+
+/// Strips Swift comments (line, block, nested-free; keeps string literal contents
+/// and blank lines so reported line numbers match the source file).
+func stripSwiftComments(_ source: String) -> [(line: Int, code: String)] {
+    var result: [(Int, String)] = []
+    var line = 1
+    var current = ""
+    var state = 0 // 0 code, 1 line comment, 2 block comment, 3 string, 4 multiline string
+    let chars = Array(source)
+    var i = 0
+    while i < chars.count {
+        let c = chars[i]
+        let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+        switch state {
+        case 0:
+            if c == "/", next == "/" { state = 1; i += 2; continue }
+            if c == "/", next == "*" { state = 2; i += 2; continue }
+            if c == "\"", i + 2 < chars.count, chars[i + 1] == "\"", chars[i + 2] == "\"" {
+                current += "\"\"\""; state = 4; i += 3; continue
+            }
+            if c == "\"" { state = 3; current.append(c); i += 1; continue }
+            if c == "\n" { result.append((line, current)); current = ""; line += 1; i += 1; continue }
+            current.append(c); i += 1
+        case 1:
+            if c == "\n" { result.append((line, current)); current = ""; line += 1; state = 0 }
+            i += 1
+        case 2:
+            if c == "*", next == "/" { state = 0; i += 2; continue }
+            if c == "\n" { result.append((line, current)); current = ""; line += 1 }
+            i += 1
+        case 3:
+            if c == "\\", let n = next { current.append(c); current.append(n); i += 2; continue }
+            if c == "\"" { state = 0 }
+            if c == "\n" { result.append((line, current)); current = ""; line += 1; i += 1; continue }
+            current.append(c); i += 1
+        default: // 4: multiline string
+            if c == "\"", i + 2 < chars.count, chars[i + 1] == "\"", chars[i + 2] == "\"" {
+                current += "\"\"\""; state = 0; i += 3; continue
+            }
+            if c == "\\", let n = next, n == "\n" { i += 2; result.append((line, current)); current = ""; line += 1; continue }
+            if c == "\n" { result.append((line, current)); current = ""; line += 1; i += 1; continue }
+            current.append(c); i += 1
+        }
+    }
+    result.append((line, current))
+    return result
+}
+
+let sourcesDir = FileManager.default.currentDirectoryPath + "/Sources"
+let swiftFiles = ((try? FileManager.default.contentsOfDirectory(atPath: sourcesDir)) ?? [])
+    .filter { $0.hasSuffix(".swift") && $0 != "Localization.swift" }
+    .sorted()
+expect("audit finds source files", swiftFiles.count > 10)
+var offenders: [String] = []
+for name in swiftFiles {
+    guard let source = try? String(contentsOfFile: sourcesDir + "/" + name, encoding: .utf8) else { continue }
+    for (line, code) in stripSwiftComments(source) where code.containsArabicLetters {
+        offenders.append("\(name):\(line): \(code.trimmingCharacters(in: .whitespaces))")
+    }
+}
+if !offenders.isEmpty {
+    print("FAIL - Arabic letters found outside Localization.swift:")
+    for offender in offenders { print("  \(offender)") }
+}
+expect("no arabic letters in Sources outside Localization.swift", offenders.isEmpty)
 
 print("\(passed) passed")

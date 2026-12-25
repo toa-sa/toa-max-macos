@@ -5,7 +5,9 @@ TMPDIR_TESTS="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_TESTS"' EXIT
 OUT="$TMPDIR_TESTS/toamax-tests"
 SOURCES=(
+  Sources/Localization.swift
   Sources/Model.swift
+  Sources/DropCardModel.swift
   Sources/DownloadEngine.swift
   Sources/XService.swift
 )

@@ -3,7 +3,9 @@ import AppKit
 
 @main
 struct TOAMaxApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var model = AppModel.shared
+    @State private var loc = Localization.shared
     @AppStorage("appTheme") private var appTheme = AppTheme.system.rawValue
 
     private var preferredScheme: ColorScheme? {
@@ -14,292 +16,167 @@ struct TOAMaxApp: App {
         }
     }
 
+    private var layoutDirection: LayoutDirection {
+        loc.isRTL ? .rightToLeft : .leftToRight
+    }
+
+    private var locale: Locale {
+        Locale(identifier: loc.localeIdentifier)
+    }
+
     init() { TOAFont.register() }
 
     var body: some Scene {
         WindowGroup(id: "main") {
             RootView()
                 .environment(model)
+                .environment(loc)
+                .background { DropCardMainWindowBridge() }
                 .toaDark(.charcoal)
-                .environment(\.layoutDirection, .rightToLeft)
-                .environment(\.locale, TOALocale.arabicLatin)
+                .environment(\.layoutDirection, layoutDirection)
+                .environment(\.locale, locale)
                 .frame(minWidth: 980, minHeight: 620)
                 .tint(ToaColor.brandGold)
                 .preferredColorScheme(preferredScheme)
         }
         .defaultSize(width: 1120, height: 700)
         .windowToolbarStyle(.unified)
-        .commands { AppCommands(model: model) }
+        .commands { AppCommands(model: model, loc: loc) }
 
         Settings {
             SettingsView()
                 .environment(model)
-                .environment(\.layoutDirection, .rightToLeft)
-                .environment(\.locale, TOALocale.arabicLatin)
+                .environment(loc)
+                .environment(\.layoutDirection, layoutDirection)
+                .environment(\.locale, locale)
                 .preferredColorScheme(preferredScheme)
         }
 
         MenuBarExtra("TOA Max", systemImage: "arrow.down.circle") {
             QuickCaptureView()
                 .environment(model)
-                .environment(\.layoutDirection, .rightToLeft)
-                .environment(\.locale, TOALocale.arabicLatin)
+                .environment(loc)
+                .environment(\.layoutDirection, layoutDirection)
+                .environment(\.locale, locale)
                 .frame(width: 330)
         }
         .menuBarExtraStyle(.window)
     }
 }
 
-enum SidebarSection: String, CaseIterable, Identifiable {
-    case queue, library
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .queue: "التنزيلات"
-        case .library: "المكتبة"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .queue: "arrow.down.circle"
-        case .library: "square.stack"
-        }
-    }
-}
+// MARK: - Root
 
+/// Main window content: the Shelf plus window toolbar (omnibox + actions),
+/// the inspector column, drop target overlay and command palette.
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openSettings) private var openSettings
-    @State private var section: SidebarSection = .queue
+    @Environment(Localization.self) private var loc
     @State private var dropTarget = false
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView(columnVisibility: Binding(
-            get: { model.sidebarVisible ? .all : .detailOnly },
-            set: { model.sidebarVisible = ($0 != .detailOnly) }
-        )) {
-            SidebarView(section: $section)
-                .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 280)
-        } detail: {
-            Group {
-                switch section {
-                case .queue: QueueView()
-                case .library: LibraryView()
+        ShelfView()
+            .navigationTitle(loc.t(.shelfTitle))
+            .background {
+                ZStack {
+                    ToaCharcoal.surfaceSunken
+                    DataTraceTile()
                 }
+                .ignoresSafeArea()
             }
-            .navigationTitle(section.title)
+            .toolbarBackground(ToaCharcoal.background, for: .windowToolbar)
+            .toolbar { shelfToolbar }
             .toolbar(removing: .sidebarToggle)
-        }
-        .navigationSplitViewStyle(.balanced)
-        .background {
-            ZStack {
-                ToaCharcoal.surfaceSunken
-                DataTraceTile()
+            .inspector(isPresented: $model.inspectorVisible) {
+                InspectorView()
+                    .inspectorColumnWidth(min: 280, ideal: 300, max: 340)
             }
-            .ignoresSafeArea()
-        }
-        .toolbarBackground(ToaCharcoal.background, for: .windowToolbar)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button("لوحة الأوامر") { model.showPalette.toggle() }
-                    Button(model.inspectorVisible ? "إخفاء المفتش" : "إظهار المفتش") {
-                        withAnimation(.smooth(duration: 0.2)) { model.inspectorVisible.toggle() }
-                    }
-                    Divider()
-                    Button("فتح مجلد التنزيلات") { model.openFolder() }
-                    Button("الإعدادات") { openSettings() }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .help("أوامر التطبيق")
-            }
-        }
-        .toolbar(removing: .sidebarToggle)
-        .inspector(isPresented: $model.inspectorVisible) {
-            InspectorView()
-                .inspectorColumnWidth(min: 280, ideal: 300, max: 340)
-        }
-        .overlay(alignment: .top) {
-            if dropTarget {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(ToaColor.brandGold, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(ToaColor.brandGold.opacity(0.05), in: .rect(cornerRadius: 10))
-                    .padding(10)
-                    .overlay {
-                        Text("أفلت الرابط هنا")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(ToaCharcoal.surface, in: .capsule)
-                    }
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: [.url, .fileURL, .plainText], isTargeted: $dropTarget) { providers in
-            handleDrop(providers)
-        }
-        .sheet(isPresented: $model.showPalette) {
-            CommandPaletteView()
-                .environment(model)
-                .environment(\.layoutDirection, .rightToLeft)
-        }
-        .task { await model.start() }
-        .onReceive(NotificationCenter.default.publisher(for: .openLibrary)) { _ in
-            section = .library
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .openQueue)) { _ in
-            section = .queue
-        }
-    }
-
-    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first else { return false }
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            if let url, url.scheme?.hasPrefix("http") == true {
-                Task { @MainActor in
-                    model.urlText = url.absoluteString
-                    await model.inspect()
-                }
-            } else {
-                provider.loadItem(forTypeIdentifier: "public.plain-text", options: nil) { item, _ in
-                    guard let data = item as? Data, let text = String(data: data, encoding: .utf8) else { return }
-                    Task { @MainActor in
-                        model.urlText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        await model.inspect()
-                    }
-                }
-            }
-        }
-        return true
-    }
-}
-
-// MARK: - Sidebar
-
-struct SidebarView: View {
-    @Environment(AppModel.self) private var model
-    @Binding var section: SidebarSection
-    @Environment(\.openSettings) private var openSettings
-    @Environment(\.colorScheme) private var scheme
-
-    private var charcoal: Bool { scheme == .dark }
-    private var sideColor: Color {
-        charcoal ? ToaCharcoal.surface : ToaColor.brandUiGreen
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 6) {
-                TOADigitalLogo(height: 48, onGreen: !charcoal)
-                Text("TOA Max")
-                    .font(TOAFont.latin(14, .bold))
-                    .foregroundStyle(ToaColor.brandIvory)
-                Text("تنزيل الفيديو من كل المنصات")
-                    .font(TOAFont.font(9.5))
-                    .foregroundStyle(ToaColor.brandIvory.opacity(0.62))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 14)
-            .padding(.bottom, 16)
-
-            navRow(.queue, badge: model.jobs.filter(\.isActive).count)
-            navRow(.library, badge: model.jobs.filter { !$0.isActive }.count)
-
-            Text("المجلدات")
-                .font(TOAFont.font(9.5, .bold))
-                .foregroundStyle(ToaColor.Gold.s200.opacity(0.7))
-                .padding(.horizontal, 18)
-                .padding(.top, 18)
-                .padding(.bottom, 6)
-
-            folderRow("مجلد الأفلام", symbol: "folder") { model.openFolder() }
-            folderRow("الإعدادات", symbol: "gearshape") {
-                openSettings()
-                NSApp.activate(ignoringOtherApps: true)
-            }
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(model.toolsReady ? ToaColor.Gold.s300 : ToaCharcoal.warning)
-                    .frame(width: 6, height: 6)
-                Text(model.toolsReady ? "الأدوات جاهزة" : "تحقق من الأدوات")
-                    .font(TOAFont.font(9.5))
-                    .foregroundStyle(ToaColor.brandIvory.opacity(0.6))
-                Spacer()
-                Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                    .font(TOAFont.latin(9))
-                    .foregroundStyle(ToaColor.brandIvory.opacity(0.4))
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
             .overlay(alignment: .top) {
-                Rectangle().fill(ToaColor.Gold.s200.opacity(0.15)).frame(height: 1)
-            }
-        }
-        .background(sideColor)
-    }
-
-    private func navRow(_ item: SidebarSection, badge: Int) -> some View {
-        let on = section == item
-        return Button {
-            withAnimation(.smooth(duration: 0.18)) { section = item }
-        } label: {
-            HStack(spacing: 9) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 16)
-                Text(item.title)
-                    .font(TOAFont.font(12, on ? .semibold : .regular))
-                Spacer(minLength: 0)
-                if badge > 0 {
-                    Text("\(badge)")
-                        .font(TOAFont.latin(9, .semibold))
-                        .foregroundStyle(on ? ToaColor.brandUiGreen : ToaColor.Gold.s200)
-                        .padding(.horizontal, 6)
-                        .frame(height: 18)
-                        .background(on ? ToaColor.Gold.s200 : ToaColor.brandIvory.opacity(0.08), in: .capsule)
+                if dropTarget {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(ToaColor.brandGold, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .background(ToaColor.brandGold.opacity(0.05), in: .rect(cornerRadius: 10))
+                        .padding(10)
+                        .overlay {
+                            Text(loc.t(.shelfDropOverlay))
+                                .font(TOAFont.font(13, .semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(ToaCharcoal.surface, in: .capsule)
+                        }
+                        .allowsHitTesting(false)
                 }
             }
-            .foregroundStyle(on ? ToaColor.Gold.s200 : ToaColor.brandIvory.opacity(0.85))
-            .padding(.horizontal, 9)
-            .frame(height: 32)
-            .background(on ? (charcoal ? ToaColor.brandGold.opacity(0.16) : ToaColor.brandIvory.opacity(0.1)) : .clear, in: .rect(cornerRadius: 8))
-            .overlay(alignment: .leading) {
-                if on {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(ToaColor.brandGold)
-                        .frame(width: 2.5)
-                        .padding(.vertical, 7)
-                }
+            .onDrop(of: [.url, .fileURL, .plainText], isTargeted: $dropTarget) { providers in
+                ShelfDrop.handle(providers, model: model)
             }
-            .contentShape(.rect(cornerRadius: 8))
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 1)
+            .sheet(isPresented: $model.showPalette) {
+                CommandPaletteView()
+                    .environment(model)
+                    .environment(loc)
+                    .environment(\.layoutDirection, loc.isRTL ? .rightToLeft : .leftToRight)
+                    .environment(\.locale, Locale(identifier: loc.localeIdentifier))
+            }
+            .task { await model.start() }
+            .onChange(of: loc.setting) { _, _ in
+                model.languageChanged()
+            }
     }
 
-    private func folderRow(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 16)
-                Text(title)
-                    .font(TOAFont.font(12))
-                Spacer(minLength: 0)
+    @ToolbarContentBuilder
+    private var shelfToolbar: some ToolbarContent {
+        @Bindable var model = model
+        ToolbarItemGroup(placement: .primaryAction) {
+            TextField(loc.t(.shelfSearchPlaceholder), text: $model.urlText)
+                .textFieldStyle(.roundedBorder)
+                .font(TOAFont.font(11.5))
+                .frame(width: 320)
+                .focusEffectDisabled()
+                .environment(\.layoutDirection, .leftToRight)
+                .onSubmit { submitOmnibox() }
+
+            Button {
+                if model.info != nil { model.enqueue() } else { Task { await model.inspect() } }
+            } label: {
+                Label(model.info != nil ? loc.t(.shelfDownload) : loc.t(.shelfCheck),
+                      systemImage: model.info != nil ? "arrow.down.to.line.compact" : "magnifyingglass")
+                    .font(TOAFont.font(11, .semibold))
+                    .labelStyle(.titleAndIcon)
             }
-            .foregroundStyle(ToaColor.brandIvory.opacity(0.8))
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .contentShape(.rect(cornerRadius: 8))
+            .buttonStyle(.borderedProminent)
+            .tint(ToaColor.brandGold)
+            .foregroundStyle(ToaColor.brandUiGreen)
+            .disabled(omniboxText.isEmpty || model.isInspecting)
+
+            Button {
+                model.showPalette.toggle()
+            } label: {
+                Image(systemName: "command")
+            }
+            .help(loc.t(.actionPalette))
+            .accessibilityLabel(loc.t(.actionPalette))
+
+            Button {
+                withAnimation(.smooth(duration: 0.2)) { model.inspectorVisible.toggle() }
+            } label: {
+                Image(systemName: "sidebar.right")
+            }
+            .help(model.inspectorVisible ? loc.t(.actionHideInspector) : loc.t(.actionShowInspector))
+            .accessibilityLabel(model.inspectorVisible ? loc.t(.actionHideInspector) : loc.t(.actionShowInspector))
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 12)
+    }
+
+    private var omniboxText: String {
+        model.urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Enter in the omnibox inspects a pasted link; plain search text is left to filter the grid.
+    private func submitOmnibox() {
+        let text = omniboxText
+        guard !text.isEmpty else { return }
+        let isLink = (try? LinkParser.parse(text)) != nil || text.lowercased().hasPrefix("http")
+        guard isLink else { return }
+        Task { await model.inspect() }
     }
 }
 
@@ -308,51 +185,45 @@ struct SidebarView: View {
 @MainActor
 struct AppCommands: Commands {
     let model: AppModel
+    let loc: Localization
     @AppStorage("appTheme") private var appTheme = AppTheme.system.rawValue
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("لصق وتنزيل") { model.pasteFromClipboard() }
+            Button(loc.t(.actionPasteAndDownload)) { model.pasteFromClipboard() }
                 .keyboardShortcut("v", modifiers: [.command, .option])
 
-            Button("ابدأ التنزيل") { model.enqueue() }
+            Button(loc.t(.actionStartDownload)) { model.enqueue() }
                 .keyboardShortcut(.return, modifiers: [.command])
                 .disabled(model.info == nil)
 
-            Button("إعادة المحاولة") { model.retrySelected() }
+            Button(loc.t(.actionRetry)) { model.retrySelected() }
                 .keyboardShortcut("r", modifiers: .command)
 
-            Button("إزالة من القائمة") {
+            Button(loc.t(.actionRemove)) {
                 if let job = model.selectedJob { model.remove(job) }
             }
             .keyboardShortcut(.delete, modifiers: .command)
             .disabled(model.selectedJob == nil)
         }
 
-        CommandMenu("المظهر") {
-            Button("تلقائي") { appTheme = AppTheme.system.rawValue }
-            Button("فاتح") { appTheme = AppTheme.light.rawValue }
-            Button("فحمي") { appTheme = AppTheme.charcoal.rawValue }
+        CommandMenu(loc.t(.menuAppearance)) {
+            Button(loc.t(.themeSystem)) { appTheme = AppTheme.system.rawValue }
+            Button(loc.t(.themeLight)) { appTheme = AppTheme.light.rawValue }
+            Button(loc.t(.themeCharcoal)) { appTheme = AppTheme.charcoal.rawValue }
         }
 
         CommandGroup(after: .sidebar) {
-            Button(model.sidebarVisible ? "إخفاء الشريط الجانبي" : "إظهار الشريط الجانبي") {
-                model.sidebarVisible.toggle()
-            }
-            .keyboardShortcut("s", modifiers: [.command, .option])
-            Button("التنزيلات") { NotificationCenter.default.post(name: .openQueue, object: nil) }
-                .keyboardShortcut("1", modifiers: .command)
-            Button("المكتبة") { NotificationCenter.default.post(name: .openLibrary, object: nil) }
-                .keyboardShortcut("2", modifiers: .command)
-            Divider()
-            Button("لوحة الأوامر") { model.showPalette.toggle() }
+            Button(loc.t(.actionPalette)) { model.showPalette.toggle() }
                 .keyboardShortcut("k", modifiers: .command)
-            Button("إظهار المفتش") { model.inspectorVisible.toggle() }
-                .keyboardShortcut("i", modifiers: [.command, .option])
+            Button(model.inspectorVisible ? loc.t(.actionHideInspector) : loc.t(.actionShowInspector)) {
+                model.inspectorVisible.toggle()
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
-            Button("فتح مجلد التنزيلات") { model.openFolder() }
+            Button(loc.t(.actionOpenDownloadsFolder)) { model.openFolder() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
-            Button("التحقق من الأدوات") { Task { await model.checkTools() } }
+            Button(loc.t(.actionCheckTools)) { Task { await model.checkTools() } }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
         }
     }
@@ -362,79 +233,86 @@ struct AppCommands: Commands {
 
 struct QuickCaptureView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Localization.self) private var loc
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
-    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        @Bindable var model = model
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 TOASymbol(size: 18)
-                Text("TOA Max")
+                Text(loc.t(.appName))
                     .font(TOAFont.latin(12, .bold))
                 Spacer()
-                Text("⌥⌘V")
+                Text(verbatim: "⌥⌘V")
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 6) {
-                TextField("الصق الرابط…", text: $model.urlText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11))
-                    .environment(\.layoutDirection, .leftToRight)
-                    .focused($focused)
-                    .onSubmit { start() }
-
-                Button {
-                    start()
-                } label: {
-                    Image(systemName: "arrow.down.to.line.compact")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ToaColor.brandGold)
-                .foregroundStyle(ToaColor.brandUiGreen)
-                .disabled(model.urlText.isEmpty)
+            Button {
+                dismiss()
+                DropCardPanelController.shared.captureFromPasteboard()
+            } label: {
+                Label(loc.t(.captureFromClipboard), systemImage: "doc.on.clipboard")
+                    .font(TOAFont.font(12, .bold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 34)
+                    .foregroundStyle(ToaColor.brandUiGreen)
+                    .background(ToaColor.brandGold, in: .rect(cornerRadius: 8))
+                    .contentShape(.rect(cornerRadius: 8))
             }
+            .buttonStyle(.plain)
 
             if let job = model.jobs.first(where: \.isActive) {
-                HStack(spacing: 8) {
-                    ProgressView(value: job.progress)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(job.video.title)
+                            .font(TOAFont.font(10, .semibold))
+                            .lineLimit(1)
+                        Spacer()
+                        Text("\(Int(job.progress * 100))%")
+                            .font(TOAFont.latin(9))
+                            .monospacedDigit()
+                    }
+                    ProgressView(value: min(max(job.progress, 0), 1))
                         .tint(ToaColor.brandGold)
                         .controlSize(.small)
-                    Text("\(Int(job.progress * 100))%")
-                        .font(.system(size: 9))
-                        .monospacedDigit()
+                    Text(activeDetail(job))
+                        .font(TOAFont.font(9))
+                        .foregroundStyle(ToaCharcoal.textSecondary)
+                        .lineLimit(1)
                 }
             }
 
             Divider()
 
             HStack {
-                Button("فتح التطبيق") {
+                Button(loc.t(.actionOpenApp)) {
+                    dismiss()
                     NSApp.activate(ignoringOtherApps: true)
                     openWindow(id: "main")
                 }
                 .buttonStyle(.link)
-                .font(.system(size: 10.5))
+                .font(TOAFont.font(10.5))
                 Spacer()
-                Button("الإعدادات") {
+                Button(loc.t(.actionSettings)) {
+                    dismiss()
                     NSApp.activate(ignoringOtherApps: true)
                     openSettings()
                 }
                 .buttonStyle(.link)
-                .font(.system(size: 10.5))
+                .font(TOAFont.font(10.5))
             }
         }
         .padding(12)
-        .onAppear { focused = true }
     }
 
-    private func start() {
-        Task {
-            await model.inspect()
-            if model.info != nil { model.enqueue() }
+    private func activeDetail(_ job: DownloadJob) -> String {
+        if job.isGallery == true, let done = job.doneCount, let total = job.mediaCount, total > 0 {
+            return loc.downloaded(done: done, total: total)
         }
+        if !job.detail.isEmpty { return job.detail }
+        return loc.t(.statusPreparing)
     }
 }
