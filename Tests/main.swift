@@ -150,8 +150,8 @@ expect("tt old history decodes without imageCount", decodedOld != nil && decoded
 
 // MARK: - Gallery job (Task 4)
 
-expect("gallery detail", DownloadRunner.galleryDetail(done: 3, total: 7) == "تم تنزيل 3 من 7 صورة")
-expect("gallery failure copy", DownloadRunner.galleryFailure(done: 2, total: 7) == "نُزّلت 2 من 7 صورة")
+expect("gallery detail", DownloadRunner.galleryDetail(done: 3, total: 7) == "تم تنزيل 3 من 7 صور")
+expect("gallery failure copy", DownloadRunner.galleryFailure(done: 2, total: 7) == "نُزّلت 2 من 7 صور")
 expect("gallery progress", DownloadRunner.galleryProgress(done: 3, total: 4) == 0.75)
 expect("gallery progress zero total", DownloadRunner.galleryProgress(done: 0, total: 0) == 0)
 expect("gallery progress capped", DownloadRunner.galleryProgress(done: 5, total: 4) == 1)
@@ -574,6 +574,10 @@ expect("every key has both languages", L10n.Key.allCases.allSatisfy { !L10n.text
 expect("no arabic letters in english", L10n.Key.allCases.allSatisfy { !L10n.text($0, .english).containsArabicLetters })
 expect("arabic table is mainly arabic", L10n.text(.appTagline, .arabic).containsArabicLetters)
 expect("no english-only duplicate trick", L10n.text(.langEnglish, .arabic) == "English")
+expect("resolve system uses first preferred only", Localization.resolve(.system, preferred: ["en-US", "ar-SA"]) == .english)
+expect("resolve system first arabic wins", Localization.resolve(.system, preferred: ["ar-SA", "en-US"]) == .arabic)
+expect("language picker order arabic english system", AppLanguage.pickerOrder == [.arabic, .english, .system])
+expect("language allCases order unchanged", AppLanguage.allCases == [.system, .arabic, .english])
 expect("resolve system ar", Localization.resolve(.system, preferred: ["ar-SA"]) == .arabic)
 expect("resolve system ar prefix case-insensitive", Localization.resolve(.system, preferred: ["AR", "en-US"]) == .arabic)
 expect("resolve system en", Localization.resolve(.system, preferred: ["en-US"]) == .english)
@@ -684,7 +688,7 @@ let cancelledGalleryEn = DownloadJob(
     doneCount: 3
 )
 expect("cancelled gallery localized ar",
-       cancelledGalleryEn.localizedOutcome(locAr) == "أُلغي التنزيل · 3 من 7 صورة")
+       cancelledGalleryEn.localizedOutcome(locAr) == "أُلغي التنزيل · 3 من 7 صور")
 expect("cancelled gallery localized en",
        cancelledGalleryEn.localizedOutcome(locEn) == "Download cancelled · 3 of 7 photos")
 let cancelledVideo = DownloadJob(
@@ -836,9 +840,9 @@ expect("failed format mismatch renders network ar",
 expect("failed format mismatch renders network en",
        terminalFormatJob.localizedOutcome(locEn) == locEn.failure(.network)
         && terminalFormatJob.localizedOutcome(locEn) != locEn.failure(.formatMismatch))
-expect("terminal failure kind maps format mismatch to network",
+expect("terminal failure kind maps format mismatch to network and keeps nil",
        DownloadRunner.terminalFailureKind(.formatMismatch) == .network
-        && DownloadRunner.terminalFailureKind(nil) == .network
+        && DownloadRunner.terminalFailureKind(nil) == nil
         && DownloadRunner.terminalFailureKind(.challenge) == .challenge)
 
 // MARK: - Task 3: Drop card model (firstURL, mapping, capture, sync)
@@ -901,7 +905,7 @@ expect("card capture failure clears info", card.info == nil)
 
 await card.capture("https://example.com/not-a-post")
 expect("card capture unsupported link fails", card.phase == .failed)
-expect("card capture unsupported message", card.message == locAr.t(.failureUnsupported))
+expect("card capture invalid link specific message", card.message == locAr.t(.errorInvalidLink))
 
 let cardEn = DropCardModel(localization: locEn) { _ in throw DropCardStubError() }
 await cardEn.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
@@ -1124,7 +1128,11 @@ let swiftFiles = ((try? FileManager.default.contentsOfDirectory(atPath: sourcesD
 expect("audit finds source files", swiftFiles.count > 10)
 var offenders: [String] = []
 for name in swiftFiles {
-    guard let source = try? String(contentsOfFile: sourcesDir + "/" + name, encoding: .utf8) else { continue }
+    let path = sourcesDir + "/" + name
+    guard let source = try? String(contentsOfFile: path, encoding: .utf8) else {
+        offenders.append("\(name): unreadable source file")
+        continue
+    }
     for (line, code) in stripSwiftComments(source) where code.containsArabicLetters {
         offenders.append("\(name):\(line): \(code.trimmingCharacters(in: .whitespaces))")
     }
@@ -1134,5 +1142,170 @@ if !offenders.isEmpty {
     for offender in offenders { print("  \(offender)") }
 }
 expect("no arabic letters in Sources outside Localization.swift", offenders.isEmpty)
+
+// MARK: - Final fix wave: specific localized errors vs neutral failure kinds
+
+expect("classifier tiktok challenge error nil",
+       FailureClassification.kind(of: TikTokError.challenge, platform: .tiktok) == nil)
+expect("classifier tiktok unavailable error nil",
+       FailureClassification.kind(of: TikTokError.unavailable("x"), platform: .tiktok) == nil)
+expect("classifier tiktok noMedia error nil",
+       FailureClassification.kind(of: TikTokError.noMedia, platform: .tiktok) == nil)
+expect("classifier link invalid nil",
+       FailureClassification.kind(of: LinkError.invalid, platform: nil) == nil)
+expect("classifier link unsupported nil",
+       FailureClassification.kind(of: LinkError.unsupportedPlatform("Facebook"), platform: .facebook) == nil)
+expect("classifier link login required nil",
+       FailureClassification.kind(of: LinkError.loginRequired(.instagram), platform: .instagram) == nil)
+expect("classifier engine failed nil",
+       FailureClassification.kind(of: EngineError.failed(locAr.t(.errorXNotPublic)), platform: .x) == nil)
+expect("classifier engine failed english X nil",
+       FailureClassification.kind(of: EngineError.failed("This X post isn't publicly available."), platform: .x) == nil)
+expect("classifier engine badMetadata nil",
+       FailureClassification.kind(of: EngineError.badMetadata, platform: nil) == nil)
+expect("classifier engine notAVideo nil",
+       FailureClassification.kind(of: EngineError.notAVideo, platform: nil) == nil)
+expect("classifier engine missingTool nil",
+       FailureClassification.kind(of: EngineError.missingTool("yt-dlp"), platform: nil) == nil)
+expect("classifier unknown error falls back network",
+       FailureClassification.kind(of: DropCardStubError(), platform: nil) == .network)
+
+let unsupportedToolError = EngineError.tool(message: "localized", raw: "ERROR: Unsupported URL: https://x.com/a/status/1")
+expect("classifier tool raw unsupported url",
+       FailureClassification.kind(of: unsupportedToolError, platform: .tiktok) == .unsupported)
+let formatToolError = EngineError.tool(message: "localized", raw: "ERROR: Requested format is not available")
+expect("classifier tool raw format mismatch",
+       FailureClassification.kind(of: formatToolError, platform: .youtube) == .formatMismatch)
+let rawCookiesLine = "ERROR: could not find chrome cookies database"
+expect("classifier raw cookies database nil instagram",
+       Metadata.failureKind(for: rawCookiesLine, platform: .instagram) == nil)
+expect("classifier raw cookies database nil tiktok",
+       Metadata.failureKind(for: rawCookiesLine, platform: .tiktok) == nil)
+expect("classifier raw cookies database never unavailable",
+       Metadata.failureKind(for: rawCookiesLine, platform: .youtube) != .unavailable)
+expect("classifier X isn't publicly available phrase",
+       Metadata.failureKind(for: "This X post isn't publicly available.", platform: .x) == .unavailable)
+expect("ig cookies processMessage specific",
+       Metadata.processMessage(rawCookiesLine, platform: .instagram) == L10n.text(.errorCookiesDatabase, .arabic))
+expect("tt cookies processMessage generic not unavailable",
+       Metadata.processMessage(rawCookiesLine, platform: .tiktok) == ttGeneric)
+
+// Message selection: specific localized copy reachable when kind is nil.
+let igCookiesTool = EngineError.tool(message: locEn.t(.errorCookiesDatabase), raw: rawCookiesLine)
+let igCookiesKind = FailureClassification.kind(of: igCookiesTool, platform: .instagram)
+expect("ig cookies tool kind nil", igCookiesKind == nil)
+expect("ig cookies specific copy shown",
+       FailureClassification.message(kind: igCookiesKind,
+                                    specific: (igCookiesTool as LocalizedError).errorDescription,
+                                    loc: locEn) == locEn.t(.errorCookiesDatabase))
+let shortLinkError = TikTokError.unavailable(locEn.t(.errorTikTokShortLink))
+expect("tiktok short link error kind nil",
+       FailureClassification.kind(of: shortLinkError, platform: .tiktok) == nil)
+expect("tiktok short link specific copy shown",
+       FailureClassification.message(kind: nil, specific: shortLinkError.errorDescription, loc: locEn)
+        == locEn.t(.errorTikTokShortLink))
+expect("tiktok post not found copy distinct",
+       TikTokError.unavailable(locEn.t(.errorTikTokPostNotFound)).errorDescription == "This TikTok post doesn't exist or was deleted.")
+expect("x not public specific copy arabic",
+       FailureClassification.message(kind: nil, specific: locAr.t(.errorXNotPublic), loc: locAr) == locAr.t(.errorXNotPublic))
+expect("x not public specific copy english",
+       FailureClassification.message(kind: nil, specific: locEn.t(.errorXNotPublic), loc: locEn) == "This X post isn't publicly available.")
+expect("failure message kind wins when present",
+       FailureClassification.message(kind: .challenge, specific: "specific", loc: locEn) == locEn.failure(.challenge))
+expect("failure message fallback network",
+       FailureClassification.message(kind: nil, specific: nil, loc: locAr) == locAr.failure(.network))
+expect("inspector quality label matches in both languages",
+       L10n.text(.inspectorQuality, .arabic) == "الجودة" && L10n.text(.inspectorQuality, .english) == "Quality")
+
+// Inspect path keeps specific localized message.
+let inspectDefaults = UserDefaults(suiteName: "test.inspect.\(UUID())")!
+let inspectModel = AppModel(defaults: inspectDefaults, usesHistory: false, jobLauncher: { _ in })
+inspectModel.setInspectFailure(TikTokError.unavailable(locEn.t(.errorTikTokPostNotFound)), platform: .tiktok)
+expect("inspect tiktok specific has nil kind",
+       inspectModel.inspectFailureKind == nil && inspectModel.inspectError == locEn.t(.errorTikTokPostNotFound))
+expect("inspect message resolves specific copy",
+       FailureClassification.message(kind: inspectModel.inspectFailureKind, specific: inspectModel.inspectError, loc: locEn)
+        == locEn.t(.errorTikTokPostNotFound))
+inspectModel.setInspectFailure(EngineError.failed(locEn.t(.errorXNotPublic)), platform: .x)
+expect("inspect X not public keeps english specific copy",
+       inspectModel.inspectFailureKind == nil && inspectModel.inspectError == "This X post isn't publicly available.")
+inspectModel.setInspectFailure(igCookiesTool, platform: .instagram)
+expect("inspect IG cookies keeps specific copy",
+       inspectModel.inspectFailureKind == nil && inspectModel.inspectError == locEn.t(.errorCookiesDatabase))
+inspectModel.setInspectFailure(privateToolError, platform: .tiktok)
+expect("inspect raw stderr tool still classified",
+       inspectModel.inspectFailureKind == .unavailable)
+inspectModel.setInspectFailure(LinkError.invalid, platform: nil)
+expect("inspect invalid link specific copy",
+       inspectModel.inspectFailureKind == nil && inspectModel.inspectError == locAr.t(.errorInvalidLink))
+
+// Card capture-time failure keeps specific copy and re-localizes neutral kinds.
+let specificCard = DropCardModel(localization: locEn) { _ in
+    throw TikTokError.unavailable(locEn.t(.errorTikTokShortLink))
+}
+await specificCard.capture("https://www.tiktok.com/@u/video/7722780826282298644")
+expect("card specific failure message",
+       specificCard.phase == .failed && specificCard.message == locEn.t(.errorTikTokShortLink)
+        && specificCard.failureKind == nil)
+
+let cardLoc = Localization(defaults: UserDefaults(suiteName: "test.card.loc.\(UUID())")!, preferred: ["ar-SA"])
+let rerenderCard = DropCardModel(localization: cardLoc) { _ in throw DropCardStubError() }
+await rerenderCard.capture("https://www.tiktok.com/@u/photo/7622222222222222222")
+expect("card capture kind message arabic", rerenderCard.message == cardLoc.failure(.network))
+cardLoc.setting = .english
+expect("card capture kind re-localizes on language switch",
+       rerenderCard.message == cardLoc.failure(.network) && cardLoc.t(.failureNetwork) == "The download couldn't finish. Try again.")
+
+// Retry keeps the chosen chip for the same link; a fresh capture resets it.
+final class FailToggle: @unchecked Sendable { var fail = false }
+let retryToggle = FailToggle()
+let retryCard = DropCardModel(localization: locAr) { _ in
+    if retryToggle.fail { throw DropCardStubError() }
+    return cardFixedInfo
+}
+let retryURL = "https://www.tiktok.com/@u/photo/7622222222222222222"
+await retryCard.capture(retryURL)
+retryCard.choose(.bestQuality)
+retryToggle.fail = true
+await retryCard.capture(retryURL, preservingChoice: true)
+expect("retry failure preserves chosen chip",
+       retryCard.phase == .failed && retryCard.choice == .bestQuality)
+retryToggle.fail = false
+await retryCard.capture(retryURL, preservingChoice: true)
+expect("retry success preserves chosen chip",
+       retryCard.phase == .ready && retryCard.choice == .bestQuality)
+await retryCard.capture("https://www.tiktok.com/@u/video/7722780826282298644", preservingChoice: true)
+expect("preserving choice new link resets chip",
+       retryCard.phase == .ready && retryCard.choice == .best)
+await retryCard.capture(retryURL)
+expect("fresh capture resets chip",
+       retryCard.phase == .ready && retryCard.choice == .best)
+
+// Selecting a job clears any pending inspected link.
+let selectDefaults = UserDefaults(suiteName: "test.select.\(UUID())")!
+let selectModel = AppModel(defaults: selectDefaults, usesHistory: false, jobLauncher: { _ in })
+let selectJob = DownloadJob(video: plainVideo, profile: .appleMP4, quality: .maximum, speed: .fast)
+selectModel.info = cardFixedInfo
+selectModel.inspectorVisible = false
+selectModel.select(selectJob)
+expect("select clears pending inspected link and shows inspector",
+       selectModel.info == nil && selectModel.selectedJobID == selectJob.id && selectModel.inspectorVisible)
+
+// Gallery failure with zero progress carries .network so it re-localizes.
+let failedGalleryZeroKind = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("نُزّلت 0 من 7 صور"),
+    detail: "نُزّلت 0 من 7 صور",
+    finishedAt: Date(),
+    doneCount: 0,
+    failureKind: .network
+)
+expect("gallery zero failure kind renders network ar",
+       failedGalleryZeroKind.localizedOutcome(locAr) == locAr.failure(.network))
+expect("gallery zero failure kind renders network en",
+       failedGalleryZeroKind.localizedOutcome(locEn) == locEn.failure(.network))
 
 print("\(passed) passed")

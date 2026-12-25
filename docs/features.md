@@ -77,7 +77,7 @@ The Drop Card is a floating, non-activating panel at the top corner of the activ
 **States**
 
 1. **Reading** — the TOA mark and «Reading the link…» while the link is parsed and metadata is fetched.
-2. **Ready** — thumbnail, platform badge, title, a line with author · duration · size (size is shown only when known), and three format chips: **Best** (`Apple-MP4`, default), **Top quality** (`Max-MP4`), **Audio only** (`Audio-M4A`). `Enter` or **Download** starts the job; «…» hands the capture to the Shelf inspector.
+2. **Ready** — thumbnail, platform badge, title, a line with author · duration, and three format chips: **Best** (`Apple-MP4`, default), **Top quality** (`Max-MP4`), **Audio only** (`Audio-M4A`). `Enter` or **Download** starts the job; «…» hands the capture to the Shelf inspector.
 3. **Downloading** — progress bar, percentage, speed / ETA (or «3 of 7» photos), and cancel.
 4. **Done** — Reveal and Play (Open folder for photo posts); the card hides after about 8 seconds unless the pointer is over it. There is no delete button on the card — deleting stays in the Shelf.
 5. **Failed / cancelled** — a localized reason (same source as the rest of the app), Retry, and «…» to open the Shelf.

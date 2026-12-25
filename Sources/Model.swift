@@ -342,8 +342,7 @@ final class AppModel {
             link = try LinkParser.parse(urlText)
         } catch {
             info = nil
-            inspectFailureKind = FailureClassification.kind(of: error, platform: nil)
-            inspectError = (error as? LocalizedError)?.errorDescription ?? LinkError.invalid.errorDescription
+            setInspectFailure(error, platform: nil)
             return
         }
         isInspecting = true
@@ -358,9 +357,25 @@ final class AppModel {
             }
         } catch {
             info = nil
-            inspectFailureKind = FailureClassification.kind(of: error, platform: link.platform)
-            inspectError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            setInspectFailure(error, platform: link.platform)
         }
+    }
+
+    /// Records an inspect failure. The neutral kind is only set when the error
+    /// has no specific localized copy; otherwise `inspectError` carries it.
+    func setInspectFailure(_ error: Error, platform: Platform?) {
+        inspectFailureKind = FailureClassification.kind(of: error, platform: platform)
+        inspectError = (error as? LocalizedError)?.errorDescription
+            ?? (error as NSError?)?.localizedDescription
+            ?? LinkError.invalid.errorDescription
+    }
+
+    /// Selects a job for the inspector and clears any pending inspected link so
+    /// the inspector shows the selected job.
+    func select(_ job: DownloadJob) {
+        selectedJobID = job.id
+        inspectorVisible = true
+        info = nil
     }
 
     func pasteFromClipboard() {

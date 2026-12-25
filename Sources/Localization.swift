@@ -10,6 +10,10 @@ enum AppLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
     case english
 
     var id: String { rawValue }
+
+    /// Display order in Settings: Arabic · English · Automatic.
+    /// `allCases` keeps its storage/raw-value order.
+    static let pickerOrder: [AppLanguage] = [.arabic, .english, .system]
 }
 
 /// The concrete language used to render the interface.
@@ -192,7 +196,6 @@ enum L10n {
         case actionStartDownload
         case actionCancelDownload
         case actionOpenFile
-        case actionOpenFolder
         case actionPasteAndDownload
         case actionPalette
         case actionShowInspector
@@ -258,9 +261,9 @@ enum L10n {
         .failureFormatMismatch: (ar: "تغيّرت صيغة الموقع، نعيد المحاولة بصيغة بديلة…", en: "The site's formats changed; retrying with a fallback format…"),
 
         .outcomeCancelled: (ar: "أُلغي التنزيل", en: "Download cancelled"),
-        .outcomeCancelledPhotos: (ar: "أُلغي التنزيل · %d من %d صورة", en: "Download cancelled · %d of %d photos"),
-        .galleryDetail: (ar: "تم تنزيل %d من %d صورة", en: "Downloaded %d of %d photos"),
-        .galleryFailure: (ar: "نُزّلت %d من %d صورة", en: "Only %d of %d photos downloaded"),
+        .outcomeCancelledPhotos: (ar: "أُلغي التنزيل · %d من %d صور", en: "Download cancelled · %d of %d photos"),
+        .galleryDetail: (ar: "تم تنزيل %d من %d صور", en: "Downloaded %d of %d photos"),
+        .galleryFailure: (ar: "نُزّلت %d من %d صور", en: "Only %d of %d photos downloaded"),
         .statusPreparing: (ar: "تجهيز التنزيل…", en: "Preparing download…"),
         .statusPreparingPhotos: (ar: "تجهيز تنزيل الصور…", en: "Preparing photo download…"),
         .statusProcessing: (ar: "معالجة الملف النهائي…", en: "Processing the final file…"),
@@ -357,7 +360,7 @@ enum L10n {
         .inspectorNew: (ar: "جديد", en: "New"),
         .inspectorClose: (ar: "إغلاق المفتش", en: "Close inspector"),
         .inspectorFormat: (ar: "الصيغة", en: "Format"),
-        .inspectorQuality: (ar: "أعلى جودة", en: "Quality"),
+        .inspectorQuality: (ar: "الجودة", en: "Quality"),
         .inspectorSpeed: (ar: "السرعة", en: "Speed"),
         .inspectorSettings: (ar: "الإعدادات", en: "Settings"),
         .inspectorType: (ar: "النوع", en: "Type"),
@@ -393,7 +396,6 @@ enum L10n {
         .actionStartDownload: (ar: "ابدأ التنزيل", en: "Start download"),
         .actionCancelDownload: (ar: "إلغاء التنزيل", en: "Cancel download"),
         .actionOpenFile: (ar: "فتح الملف", en: "Open file"),
-        .actionOpenFolder: (ar: "فتح المجلد", en: "Open folder"),
         .actionPasteAndDownload: (ar: "لصق وتنزيل", en: "Paste & Download"),
         .actionPalette: (ar: "لوحة الأوامر", en: "Command palette"),
         .actionShowInspector: (ar: "إظهار المفتش", en: "Show inspector"),
@@ -514,7 +516,7 @@ final class Localization {
         case .arabic: return .arabic
         case .english: return .english
         case .system:
-            return preferred.contains { $0.lowercased().hasPrefix("ar") } ? .arabic : .english
+            return preferred.first?.lowercased().hasPrefix("ar") == true ? .arabic : .english
         }
     }
 

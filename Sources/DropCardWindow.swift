@@ -235,7 +235,6 @@ final class DropCardPanelController {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -254,7 +253,7 @@ final class DropCardPanelController {
             .environment(card)
             .environment(model)
             .environment(loc)
-        let hosting = NSHostingView(rootView: AnyView(root))
+        let hosting = DropCardHostingView(rootView: AnyView(root))
         hosting.sizingOptions = [.preferredContentSize]
         panel.contentView = hosting
 
@@ -421,6 +420,12 @@ final class WindowReaderView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// Hosting view that accepts the first mouse click while another app is
+/// frontmost, so format chips and Download respond on the first click.
+final class DropCardHostingView: NSHostingView<AnyView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 // MARK: - App delegate
 
 @MainActor
@@ -453,6 +458,7 @@ struct DropCardView: View {
     var onOpenShelf: (VideoInfo?) -> Void
 
     @State private var hovering = false
+    @State private var dropTargeted = false
 
     private var charcoal: Bool { scheme == .dark }
     private var selectedFill: Color { charcoal ? ToaColor.brandGold.opacity(0.16) : ToaColor.brandUiGreen }
@@ -480,7 +486,8 @@ struct DropCardView: View {
         .background(ToaCharcoal.surface)
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(ToaCharcoal.border, lineWidth: 1)
+                .strokeBorder(dropTargeted ? ToaColor.brandGold : ToaCharcoal.border,
+                              lineWidth: dropTargeted ? 1.5 : 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .background {
@@ -496,6 +503,11 @@ struct DropCardView: View {
         .environment(\.locale, Locale(identifier: loc.localeIdentifier))
         .toaDark(.charcoal)
         .preferredColorScheme(preferredScheme)
+        .onDrop(of: [.url, .fileURL, .plainText], isTargeted: $dropTargeted) { providers in
+            LinkDrop.handle(providers) { text in
+                Task { await card.capture(text) }
+            }
+        }
         .onHover { hovering = $0 }
         .onChange(of: model.jobs) { _, jobs in
             card.sync(with: jobs.first { $0.id == card.jobID })
@@ -880,9 +892,9 @@ struct DropCardView: View {
 
     private func retry() {
         if let link = card.link?.url.absoluteString {
-            Task { await card.capture(link) }
+            Task { await card.capture(link, preservingChoice: true) }
         } else if let raw = DropCardPanelController.shared.lastCapturedText {
-            Task { await card.capture(raw) }
+            Task { await card.capture(raw, preservingChoice: true) }
         } else {
             DropCardPanelController.shared.captureFromPasteboard()
         }

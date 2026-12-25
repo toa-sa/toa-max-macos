@@ -70,11 +70,6 @@ struct DataTraceTile: View {
     }
 }
 
-enum TOALocale {
-    /// Arabic names, Latin digits everywhere (identity rule).
-    static let arabicLatin = Locale(identifier: "ar_SA@numbers=latn")
-}
-
 enum TOAArt {
     static func image(_ name: String) -> NSImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }

@@ -7,7 +7,7 @@
 ### Added
 
 - **Drop Card (`⌥⌘V`)** — a floating, non-activating card (`NSPanel`, 360 pt wide) at the top corner of the active screen: right in Arabic, mirrored left in English. Capture a link with the global `⌥⌘V` hot key (Carbon `RegisterEventHotKey`, no extra permission), the menu-bar «Capture from clipboard» button, or by dropping a link on the card; the clipboard is never monitored in the background.
-  - States: **reading** the link → **ready** (thumbnail, platform badge, title, author · duration · size, and three quick format chips: Best = `Apple-MP4`, Top quality = `Max-MP4`, Audio only = `Audio-M4A`) → **downloading** (progress bar, percentage, speed/ETA or `3 of 7` photos, cancel) → **done** (Reveal, Play / Open folder for photo posts, close) or **failed/cancelled** (localized reason, Retry, «…» opens the Shelf).
+  - States: **reading** the link → **ready** (thumbnail, platform badge, title, author · duration, and three quick format chips: Best = `Apple-MP4`, Top quality = `Max-MP4`, Audio only = `Audio-M4A`) → **downloading** (progress bar, percentage, speed/ETA or `3 of 7` photos, cancel) → **done** (Reveal, Play / Open folder for photo posts, close) or **failed/cancelled** (localized reason, Retry, «…» opens the Shelf).
   - `Enter` starts the download with the chosen chip; `Esc` dismisses. A finished card hides after about 8 seconds unless the pointer is over it. A new capture replaces the card's content while the earlier job keeps running in the Shelf. No delete button on the card — deleting stays in the Shelf.
   - The chips are a per-capture override only; saved defaults change in Settings.
 - **Shelf — the new main window** («الرف» / “Shelf”) replaces the sidebar, queue and library:

@@ -2,28 +2,48 @@ import SwiftUI
 
 // MARK: - Drop handling
 
-/// Shared link-drop handler used by the window, the drop tiles and the empty drop zone.
+/// Shared link-drop extraction used by the Shelf window, the drop tiles, the
+/// empty drop zone and the Drop Card. Delivers the raw URL or plain text.
 @MainActor
-enum ShelfDrop {
-    static func handle(_ providers: [NSItemProvider], model: AppModel) -> Bool {
+enum LinkDrop {
+    static func handle(
+        _ providers: [NSItemProvider],
+        onText: @escaping @MainActor (String) -> Void
+    ) -> Bool {
         guard let provider = providers.first else { return false }
         _ = provider.loadObject(ofClass: URL.self) { url, _ in
             if let url, url.scheme?.hasPrefix("http") == true {
-                Task { @MainActor in
-                    model.urlText = url.absoluteString
-                    await model.inspect()
-                }
+                let text = url.absoluteString
+                Task { @MainActor in onText(text) }
             } else {
                 provider.loadItem(forTypeIdentifier: "public.plain-text", options: nil) { item, _ in
-                    guard let data = item as? Data, let text = String(data: data, encoding: .utf8) else { return }
-                    Task { @MainActor in
-                        model.urlText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        await model.inspect()
+                    let text: String?
+                    if let data = item as? Data {
+                        text = String(data: data, encoding: .utf8)
+                    } else if let string = item as? NSString {
+                        text = string as String
+                    } else if let url = item as? URL {
+                        text = url.absoluteString
+                    } else {
+                        text = nil
                     }
+                    guard let text else { return }
+                    Task { @MainActor in onText(text) }
                 }
             }
         }
         return true
+    }
+}
+
+/// Shared link-drop handler used by the window, the drop tiles and the empty drop zone.
+@MainActor
+enum ShelfDrop {
+    static func handle(_ providers: [NSItemProvider], model: AppModel) -> Bool {
+        LinkDrop.handle(providers) { text in
+            model.urlText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            Task { @MainActor in await model.inspect() }
+        }
     }
 }
 
@@ -177,7 +197,13 @@ struct ShelfView: View {
     }
 
     private var inspectErrorText: String {
-        model.inspectFailureKind.map { loc.failure($0) } ?? model.inspectError ?? ""
+        if model.inspectFailureKind == nil, let error = model.inspectError, !error.isEmpty {
+            return error
+        }
+        if model.inspectFailureKind != nil || model.inspectError != nil {
+            return FailureClassification.message(kind: model.inspectFailureKind, specific: model.inspectError, loc: loc)
+        }
+        return ""
     }
 
     private var inspectErrorCard: some View {
@@ -306,8 +332,7 @@ struct ShelfView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            model.selectedJobID = job.id
-            if !model.inspectorVisible { model.inspectorVisible = true }
+            model.select(job)
         }
     }
 
@@ -329,10 +354,10 @@ struct ShelfView: View {
     }
 
     private func activeDetail(_ job: DownloadJob) -> String {
-        if !job.detail.isEmpty { return job.detail }
         if job.isGallery == true, let done = job.doneCount, let total = job.mediaCount, total > 0 {
             return loc.downloaded(done: done, total: total)
         }
+        if !job.detail.isEmpty { return job.detail }
         return loc.t(.statusPreparing)
     }
 
@@ -488,8 +513,7 @@ private struct RecentCard: View {
             withAnimation(.easeOut(duration: 0.15)) { hover = hovering }
         }
         .onTapGesture {
-            model.selectedJobID = job.id
-            if !model.inspectorVisible { model.inspectorVisible = true }
+            model.select(job)
         }
         .contextMenu { menu }
     }

@@ -41,8 +41,18 @@ final class DropCardModel {
     var link: ParsedLink?
     var choice: CardProfileChoice = .best
     var jobID: UUID?
-    /// Localized failure / cancellation text for `.failed` / `.cancelled`.
-    var message: String?
+    /// Language-neutral failure kind when the error has no specific copy.
+    var failureKind: FailureKind?
+    /// Specific localized failure / cancellation text captured with the error.
+    var failureText: String?
+
+    /// Localized failure / cancellation text for `.failed` / `.cancelled`,
+    /// resolved in the CURRENT language on every render: a neutral kind is
+    /// re-localized, a specific message is shown as captured.
+    var message: String? {
+        guard failureKind != nil || failureText != nil else { return nil }
+        return FailureClassification.message(kind: failureKind, specific: failureText, loc: localization)
+    }
 
     @ObservationIgnored private let localization: Localization
     @ObservationIgnored private let fetcher: @Sendable (ParsedLink) async throws -> VideoInfo
@@ -58,7 +68,8 @@ final class DropCardModel {
     }
 
     /// Extracts the first URL from arbitrary text (paste, drop, hotkey) and loads its metadata.
-    func capture(_ rawText: String) async {
+    /// `preservingChoice` keeps the selected chip when retrying the same link.
+    func capture(_ rawText: String, preservingChoice: Bool = false) async {
         guard let raw = LinkParser.firstURL(in: rawText) else {
             // No URL → hide the card and leave everything else (including any running job) alone.
             phase = .hidden
@@ -67,6 +78,8 @@ final class DropCardModel {
 
         captureToken += 1
         let token = captureToken
+        let previousChoice = choice
+        let previousURL = link?.url.absoluteString
 
         // A new capture always replaces whatever the card was showing; the previous
         // job keeps running in AppModel and the card forgets its id.
@@ -75,7 +88,8 @@ final class DropCardModel {
         link = nil
         choice = .best
         jobID = nil
-        message = nil
+        failureKind = nil
+        failureText = nil
 
         let parsed: ParsedLink
         do {
@@ -83,8 +97,11 @@ final class DropCardModel {
         } catch {
             guard token == captureToken else { return }
             phase = .failed
-            message = failureMessage(for: error, platform: nil)
+            recordFailure(error, platform: nil)
             return
+        }
+        if preservingChoice, let previousURL, previousURL == parsed.url.absoluteString {
+            choice = previousChoice
         }
         link = parsed
 
@@ -94,11 +111,12 @@ final class DropCardModel {
             guard token == captureToken, phase == .capturing else { return }
             info = result
             phase = .ready
-            message = nil
+            failureKind = nil
+            failureText = nil
         } catch {
             guard token == captureToken, phase == .capturing else { return }
             phase = .failed
-            message = failureMessage(for: error, platform: parsed.platform)
+            recordFailure(error, platform: parsed.platform)
         }
     }
 
@@ -118,7 +136,8 @@ final class DropCardModel {
             speed: model.speed
         )
         phase = .downloading
-        message = nil
+        failureKind = nil
+        failureText = nil
     }
 
     /// Mirrors the tracked job's lifecycle onto the card. Updates for any other
@@ -129,16 +148,20 @@ final class DropCardModel {
         switch job.state {
         case .queued, .preparing, .downloading, .processing:
             phase = .downloading
-            message = nil
+            failureKind = nil
+            failureText = nil
         case .finished:
             phase = .finished
-            message = nil
+            failureKind = nil
+            failureText = nil
         case .failed:
             phase = .failed
-            message = job.localizedOutcome(localization)
+            failureKind = job.failureKind
+            failureText = job.failureKind == nil ? job.localizedOutcome(localization) : nil
         case .cancelled:
             phase = .cancelled
-            message = job.localizedOutcome(localization)
+            failureKind = nil
+            failureText = job.localizedOutcome(localization)
         }
     }
 
@@ -155,14 +178,22 @@ final class DropCardModel {
         return result
     }
 
-    private func failureMessage(for error: Error, platform: Platform?) -> String {
+    /// Stores the neutral info behind a capture-time failure. Neutral kinds are
+    /// resolved in the current language at render time; specific localized
+    /// messages are kept as captured.
+    private func recordFailure(_ error: Error, platform: Platform?) {
         if let kind = FailureClassification.kind(of: error, platform: platform) {
-            // `.formatMismatch` is progress-only ("retrying…"); a card failure is terminal.
-            return localization.failure(kind == .formatMismatch ? .network : kind)
+            failureKind = kind
+            failureText = nil
+            return
         }
-        if let description = (error as? LocalizedError)?.errorDescription, !description.isEmpty {
-            return description
+        let description = (error as? LocalizedError)?.errorDescription ?? ""
+        if !description.isEmpty {
+            failureKind = nil
+            failureText = description
+        } else {
+            failureKind = .network
+            failureText = nil
         }
-        return localization.failure(.network)
     }
 }

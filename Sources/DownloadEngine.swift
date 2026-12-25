@@ -91,30 +91,33 @@ enum EngineError: LocalizedError {
 }
 
 /// Maps thrown errors to a language-neutral failure kind for display/storage.
+/// The kind only governs raw stderr / download-stage failures. Errors that
+/// already carry a specific localized message (`TikTokError`, `LinkError`,
+/// `EngineError.failed`, `.badMetadata`, …) return `nil` so the UI shows that
+/// specific copy instead of a generic kind sentence.
 enum FailureClassification {
     static func kind(of error: Error, platform: Platform?) -> FailureKind? {
         if let engine = error as? EngineError {
             switch engine {
-            case .missingTool: return .missingTool
-            case .badMetadata: return .network
-            case .notAVideo: return .unsupported
-            case .failed(let message): return Metadata.failureKind(for: message, platform: platform)
-            case .tool(_, let raw): return Metadata.failureKind(for: raw, platform: platform)
+            case .tool(_, let raw):
+                return Metadata.failureKind(for: raw, platform: platform)
+            case .missingTool, .badMetadata, .notAVideo, .failed:
+                return nil
             }
         }
-        if let tiktok = error as? TikTokError {
-            switch tiktok {
-            case .challenge: return .challenge
-            case .unavailable, .noMedia: return .unavailable
-            }
-        }
-        if let link = error as? LinkError {
-            switch link {
-            case .invalid, .unsupportedPlatform: return .unsupported
-            case .loginRequired: return .unavailable
-            }
-        }
+        if error is TikTokError || error is LinkError { return nil }
         return Metadata.failureKind(for: error.localizedDescription, platform: platform)
+    }
+
+    /// Resolves the sentence to show: the neutral kind's localized copy only
+    /// when there is no specific localized message; otherwise the specific copy.
+    static func message(kind: FailureKind?, specific: String?, loc: Localization) -> String {
+        if let kind {
+            // `.formatMismatch` is progress-only ("retrying…"); a failure shows network copy.
+            return loc.failure(kind == .formatMismatch ? .network : kind)
+        }
+        if let specific, !specific.isEmpty { return specific }
+        return loc.failure(.network)
     }
 }
 
@@ -325,7 +328,10 @@ enum Metadata {
             if isChallenge { return .challenge }
         }
         if lower.contains("cookies database") || (lower.contains("could not find") && lower.contains("cookies")) {
-            return .unavailable
+            // Specific localized copy (errorCookiesDatabase / TikTok generic) is
+            // emitted by processMessage; a neutral kind here would hide it and
+            // must never classify as unavailable.
+            return nil
         }
         if platform != .tiktok,
            lower.contains("login required") || lower.contains("empty media response")
@@ -349,6 +355,8 @@ enum Metadata {
             || lower.contains("video unavailable")
             || lower.contains("has been removed")
             || lower.contains("not publicly available")
+            || lower.contains("isn't publicly available")
+            || lower.contains("isn’t publicly available")
             || lower.contains("doesn't exist")
             || lower.contains(LegacyErrorText.notFound)
             || lower.contains(LegacyErrorText.unavailable) {
@@ -514,7 +522,7 @@ final class DownloadRunner: @unchecked Sendable {
         }
 
         guard let ytdlp = Tools.find("yt-dlp") else {
-            send(.failed(loc.t(.errorMissingYTDLP)), 0, loc.t(.statusMissingTool), kind: .missingTool)
+            send(.failed(loc.t(.errorMissingYTDLP)), 0, loc.t(.statusMissingTool))
             return
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -527,7 +535,7 @@ final class DownloadRunner: @unchecked Sendable {
             do {
                 let post = try await XService.fetch(tweetID: job.video.id)
                 guard let variant = XService.pickVariant(from: post, quality: job.quality) else {
-                    send(.failed(loc.t(.errorNotAVideo)), 0, loc.t(.statusIncomplete), kind: .unsupported)
+                    send(.failed(loc.t(.errorNotAVideo)), 0, loc.t(.statusIncomplete))
                     return
                 }
                 directMediaURL = variant.url
@@ -568,7 +576,7 @@ final class DownloadRunner: @unchecked Sendable {
             }
 
             if result.status == 0 {
-                send(.failed(loc.t(.errorFinalFileMissing)), 0, loc.t(.statusVerificationFailed), kind: .network)
+                send(.failed(loc.t(.errorFinalFileMissing)), 0, loc.t(.statusVerificationFailed))
                 return
             }
 
@@ -596,9 +604,10 @@ final class DownloadRunner: @unchecked Sendable {
 
     /// Kind stored on a terminal failure update. `.formatMismatch` only
     /// describes the retrying progress step, so a terminal mismatch becomes the
-    /// generic network kind instead.
-    static func terminalFailureKind(_ kind: FailureKind?) -> FailureKind {
-        guard let kind, kind != .formatMismatch else { return .network }
+    /// generic network kind instead. `nil` stays `nil`: the failure then carries
+    /// a specific localized message (cookies database, exit code, …).
+    static func terminalFailureKind(_ kind: FailureKind?) -> FailureKind? {
+        guard let kind, kind != .formatMismatch else { return kind == nil ? nil : .network }
         return kind
     }
 
@@ -679,7 +688,7 @@ final class DownloadRunner: @unchecked Sendable {
         let total = images.count
         guard total > 0 else {
             let message = TikTokError.noMedia.errorDescription ?? loc.t(.errorTikTokNoMedia)
-            send(.failed(message), progress: 0, detail: loc.t(.statusIncomplete), done: 0, kind: .unavailable)
+            send(.failed(message), progress: 0, detail: loc.t(.statusIncomplete), done: 0)
             return
         }
 
@@ -690,7 +699,7 @@ final class DownloadRunner: @unchecked Sendable {
         do {
             try FileManager.default.createDirectory(at: albumFolder, withIntermediateDirectories: true)
         } catch {
-            send(.failed(loc.t(.errorGalleryFolder)), progress: 0, detail: loc.t(.statusIncomplete), done: 0, kind: .network)
+            send(.failed(loc.t(.errorGalleryFolder)), progress: 0, detail: loc.t(.statusIncomplete), done: 0)
             return
         }
 
@@ -739,7 +748,7 @@ final class DownloadRunner: @unchecked Sendable {
                  detail: message,
                  path: folderPath,
                  done: done,
-                 kind: nil)
+                 kind: done == 0 ? .network : nil)
         }
     }
 

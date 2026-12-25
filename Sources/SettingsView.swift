@@ -13,7 +13,7 @@ struct SettingsView: View {
             Form {
                 Section {
                     Picker(loc.t(.settingsLanguage), selection: $loc.setting) {
-                        ForEach(AppLanguage.allCases) { language in
+                        ForEach(AppLanguage.pickerOrder) { language in
                             Text(languageTitle(language)).tag(language)
                         }
                     }
