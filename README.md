@@ -6,7 +6,7 @@
 
 **A native macOS app that downloads video from YouTube, X, Facebook, Instagram and TikTok — including TikTok photo posts — in the format and quality you choose, in Arabic or English.**
 
-TOA Max is a SwiftUI/AppKit interface over `yt-dlp` and `FFmpeg`. Press `⌥⌘V` from any app to capture a link with the floating Drop Card, or work in the Shelf window: search or paste a link, pick a format, and the file lands in `~/Movies/YouTube Downloads`. Everything runs on your Mac: no accounts, no telemetry, no server.
+TOA Max is a SwiftUI/AppKit interface over `yt-dlp` and `FFmpeg`. Press `⌥⌘V` from any app to capture a link with the floating Drop Card, or work in the TOA MAX window: search or paste a link, pick a format, and the file lands in `~/Movies/YouTube Downloads`. Everything runs on your Mac: no accounts, no telemetry, no server.
 
 ![TOA Max](docs/preview.png)
 
@@ -15,7 +15,7 @@ TOA Max is a SwiftUI/AppKit interface over `yt-dlp` and `FFmpeg`. Press `⌥⌘V
 ## What it does
 
 - **Drop Card (`⌥⌘V`)** — a floating card that appears at the corner of the active screen without taking focus: it reads the link, shows the title and three format chips (**Best**, **Top quality**, **Audio only**), then tracks the download to **Done** (Reveal · Play / Open folder) or a localized failure with **Retry**. `Enter` starts, `Esc` dismisses. Also captured from the menu-bar button or by dropping a link on the card.
-- **Shelf — the main window** — one toolbar omnibox («Search or paste a link…»): typing filters the Recent grid, pasting a link inspects it. **Now** lists active jobs and drop tiles; **Recent** is a three-column card grid of finished downloads; the **Inspector** (`⌘⌥I`) holds preview, formats, quality cap, speed, folder, failure reason and technical details.
+- **TOA MAX — the main window** — one toolbar omnibox («Search or paste a link…»): typing filters the Recent grid, pasting a link inspects it. **Now** lists active jobs and drop tiles; **Recent** is a three-column card grid of finished downloads; the **Inspector** (`⌘⌥I`) holds preview, formats, quality cap, speed, folder, failure reason and technical details.
 - **Bilingual Arabic / English** — Arabic (default), English or Automatic (system language) in Settings › General › Language. The switch is instant (direction, locale, fonts and every string), with technical English copy and Latin digits in both languages.
 - **Localized failures** — one readable sentence in the current language (verification challenge, unavailable/private, unsupported link, missing tool, timeout, network), with raw `yt-dlp` output collapsed under «Technical details».
 - **Five platforms in one window** — YouTube (`watch`, `Shorts`, `youtu.be`), X, Facebook (public videos and Reels), Instagram, and TikTok (videos **and** photo posts).
@@ -83,7 +83,7 @@ Private or login-protected links are not fetched without a session; the app neve
 ## How it works
 
 1. `LinkParser` recognises the platform, strips tracking parameters and canonicalises the URL (short TikTok links such as `vm.tiktok.com/…` are resolved first).
-2. The Drop Card or the Shelf inspector reads the link and shows title, author, thumbnail, duration and available heights.
+2. The Drop Card or the TOA MAX inspector reads the link and shows title, author, thumbnail, duration and available heights.
 3. You choose a format, quality cap and speed (on the card: one of the three chips), then `DownloadRunner` calls `yt-dlp` with the matching arguments and parses its progress output.
 4. TikTok photo posts take a separate path: the public post page is fetched, the rehydration JSON is parsed for the ordered image URLs, and each image is saved as `01.jpg…NN.jpg` inside `<title> [<id>] [TikTok]/`.
 5. `Sources/Localization.swift` holds every user-facing string in Arabic and English; failures store a language-neutral `FailureKind`, and history from v1.6 still loads.

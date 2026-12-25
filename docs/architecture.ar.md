@@ -8,11 +8,11 @@ TOA Max تطبيق واحد بواجهة SwiftUI/AppKit يُترجم مباشر�
 
 | الملف | وظيفته |
 |---|---|
-| `Sources/App.swift` | نقطة الدخول `@main`، و`WindowGroup` الرئيسي (`RootView`: شريط «الرف» والمفتّش وطبقة الإفلات ولوحة الأوامر)، ونافذة شريط القائمة `MenuBarExtra` للالتقاط السريع، وأوامر القائمة والاختصارات |
+| `Sources/App.swift` | نقطة الدخول `@main`، و`WindowGroup` الرئيسي (`RootView`: شريط TOA MAX والمفتّش وطبقة الإفلات ولوحة الأوامر)، ونافذة شريط القائمة `MenuBarExtra` للالتقاط السريع، وأوامر القائمة والاختصارات |
 | `Sources/Model.swift` | `AppModel` (الحالة والمراقبة والمهام والسجل والحفظ وربط تبديل اللغة)، و`ParsedLink` و`LinkParser` (+ `firstURL`) و`Tools` و`MediaProfile` و`QualityCap` و`DownloadSpeed` و`Platform` و`DownloadJob` (`failureKind` و`technicalDetail` و`localizedOutcome`) |
 | `Sources/Localization.swift` | `AppLanguage` / `ResolvedLanguage`، وجدول `L10n.Key` المسطّح (ar/en)، وحالة `Localization` المراقبة (`appLanguage`)، و`FailureKind` المحايد للغة، ومطابقة الأخطاء القديمة، ودوال العدّ والتاريخ والمظهر والسرعة والجودة، و`Date.stamp(_:)` |
 | `Sources/DropCardModel.swift` | آلة حالة «اللقطة» الخالصة القابلة للاختبار (`DropCardPhase` و`CardProfileChoice` و`capture → ready → downloading → finished/failed/cancelled` والتسليم) |
-| `Sources/DropCardWindow.swift` | `DropCardPanel` (`NSPanel` غير مُفعِّل)، و`DropCardPanelController` (اختصار Carbon `RegisterEventHotKey` بـ ⌥⌘V، والالتقاط من الحافظة، وموضع اللوحة وحركتها، والإغلاق التلقائي بعد 8 ثوانٍ، والتسليم إلى «الرف»)، و`DropCardView`، وجسر النافذة الرئيسية |
+| `Sources/DropCardWindow.swift` | `DropCardPanel` (`NSPanel` غير مُفعِّل)، و`DropCardPanelController` (اختصار Carbon `RegisterEventHotKey` بـ ⌥⌘V، والالتقاط من الحافظة، وموضع اللوحة وحركتها، والإغلاق التلقائي بعد 8 ثوانٍ، والتسليم إلى TOA MAX)، و`DropCardView`، وجسر النافذة الرئيسية |
 | `Sources/ShelfView.swift` | محتوى «الرف»: قسم «الآن» (البطاقات النشطة وخانات الإفلات)، وشبكة «آخر ما نزّلت» من ثلاثة أعمدة، و`ShelfDrop`، والشريط السفلي، ومكوّنات الصور المصغّرة والشارات |
 | `Sources/DownloadEngine.swift` | فحص الروابط (`Metadata`)، واختيار كوكيز المتصفح (`BrowserCookies`)، وتشغيل العمليات، و`DownloadRunner` (مسار yt-dlp للفيديو + مسار معرض الصور)، وقراءة التقدّم، وتصنيف `FailureKind` |
 | `Sources/XService.swift` | بيانات منشور X من `api.fxtwitter.com` واختيار النسخة من خوادم X |
@@ -28,7 +28,7 @@ TOA Max تطبيق واحد بواجهة SwiftUI/AppKit يُترجم مباشر�
 ## مسار البيانات
 
 ```
-⌥⌘V / شريط القوائم / إفلات على البطاقة     الحقل الموحّد / إفلات على «الرف» / اللوحة
+⌥⌘V / شريط القوائم / إفلات على البطاقة     الحقل الموحّد / إفلات على TOA MAX / اللوحة
         │                                        │
         ▼                                        ▼
 DropCardModel.capture                  AppModel.inspect
@@ -49,9 +49,9 @@ DownloadRunner.execute
 DownloadUpdate → AppModel.apply → DropCard sync / Shelf Now+Recent / inspector / history.json / Dock badge
 ```
 
-بطاقة «اللقطة» لها `DropCardModel` مستقل؛ لا تكتب `urlText` ولا `info` ولا `selectedJobID` في «الرف». والتعديل الوحيد اللي تسويه على `AppModel` هو `enqueue(video:profile:quality:speed:)`؛ و«…» يسلّم `VideoInfo` المحلَّلة إلى «الرف» (`model.info` و`inspectorVisible = true`).
+بطاقة «اللقطة» لها `DropCardModel` مستقل؛ لا تكتب `urlText` ولا `info` ولا `selectedJobID` في TOA MAX. والتعديل الوحيد اللي تسويه على `AppModel` هو `enqueue(video:profile:quality:speed:)`؛ و«…» يسلّم `VideoInfo` المحلَّلة إلى TOA MAX (`model.info` و`inspectorVisible = true`).
 
-الحالة كلها في `AppModel` واحد (`@Observable` و`@MainActor`) تشترك فيه «الرف» ونافذة الإعدادات ونافذة شريط القائمة وبطاقة «اللقطة». الإعدادات في `UserDefaults`: `defaultProfile` و`defaultQuality` و`defaultSpeed` و`appLanguage` (تملكه `Localization`) و`appTheme` و`downloadFolderPath` (يُتجاهل إذا لم يعد المجلد موجودًا). والسجل في `~/Library/Application Support/YouTubeMax/history.json` (آخر 80 مهمة، وفيه المسارات والعناوين والبيانات فقط — روابط الصور الموقّعة لا تُحفظ أبدًا، أما رابط صورة الغلاف فهو بيانات وصفية وقد ينتهي).
+الحالة كلها في `AppModel` واحد (`@Observable` و`@MainActor`) تشترك فيه نافذة TOA MAX ونافذة الإعدادات ونافذة شريط القائمة وبطاقة «اللقطة». الإعدادات في `UserDefaults`: `defaultProfile` و`defaultQuality` و`defaultSpeed` و`appLanguage` (تملكه `Localization`) و`appTheme` و`downloadFolderPath` (يُتجاهل إذا لم يعد المجلد موجودًا). والسجل في `~/Library/Application Support/YouTubeMax/history.json` (آخر 80 مهمة، وفيه المسارات والعناوين والبيانات فقط — روابط الصور الموقّعة لا تُحفظ أبدًا، أما رابط صورة الغلاف فهو بيانات وصفية وقد ينتهي).
 
 ## تحليل الروابط
 
@@ -133,7 +133,7 @@ GET https://www.tiktok.com/@user/video/<id>   (Safari UA, en)
 - `DropCardPanel` هي `NSPanel` بلا إطار (`styleMask: [.borderless, .nonactivatingPanel]` و`level = .floating` و`canBecomeKey = true` و`canBecomeMain = false` وتنضم لكل المساحات) وتستضيف `DropCardView`. تصير key فقط لاستقبال `Enter`/`Esc` دون تفعيل التطبيق.
 - `DropCardPanelController.shared` يملك اللوحة الواحدة و`DropCardModel` المشتركة والاختصار: `RegisterEventHotKey(kVK_ANSI_V, cmdKey | optionKey, …)` على هدف أحداث التطبيق، فلا يحتاج إذن Accessibility. والحافظة تُقرأ فقط عند الاختصار أو زر شريط القوائم أو الإفلات.
 - الموضع: عرض 360 نقطة، هامش 18 نقطة، الزاوية العليا اليمنى للشاشة النشطة في العربية (RTL) واليسرى في الإنجليزية (LTR)؛ والارتفاع يناسب محتوى SwiftUI (`preferredContentSize`). الظهور بتلاشٍ داخل (~0.15 ثانية) والاختفاء بتلاشٍ خارج (0.12 ثانية).
-- مراحل `DropCardModel`: `hidden → capturing → ready → downloading → finished | failed | cancelled`. ورمز الالتقاط (capture token) يمنع نتيجة بيانات قديمة من الكتابة فوق التقاط أحدث. و`sync(with:)` يتابع المهمة المُدخلة؛ و`handOff()` يفرّغ البطاقة ويرجع `VideoInfo` إلى «الرف». والبطاقة المكتملة تُغلق تلقائيًا بعد 8 ثوانٍ ما لم يكن المؤشّر فوقها.
+- مراحل `DropCardModel`: `hidden → capturing → ready → downloading → finished | failed | cancelled`. ورمز الالتقاط (capture token) يمنع نتيجة بيانات قديمة من الكتابة فوق التقاط أحدث. و`sync(with:)` يتابع المهمة المُدخلة؛ و`handOff()` يفرّغ البطاقة ويرجع `VideoInfo` إلى TOA MAX. والبطاقة المكتملة تُغلق تلقائيًا بعد 8 ثوانٍ ما لم يكن المؤشّر فوقها.
 - `CardProfileChoice`: `.best → Apple-MP4` و`.bestQuality → Max-MP4` و`.audioOnly → Audio-M4A`. والاختيار مؤقّت لهذا الالتقاط ولا يكتب `AppModel.profile`.
 
 ## بنية التوطين

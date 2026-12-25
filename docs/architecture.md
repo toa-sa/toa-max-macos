@@ -8,11 +8,11 @@ TOA Max is a single SwiftUI/AppKit app compiled directly by `swiftc` — no Swif
 
 | File | Job |
 |---|---|
-| `Sources/App.swift` | `@main` app, main `WindowGroup` (`RootView`: Shelf toolbar, inspector, drop overlay, palette), menu-bar `MenuBarExtra` quick capture, menu commands and shortcuts |
+| `Sources/App.swift` | `@main` app, main `WindowGroup` (`RootView`: TOA MAX toolbar, inspector, drop overlay, palette), menu-bar `MenuBarExtra` quick capture, menu commands and shortcuts |
 | `Sources/Model.swift` | `AppModel` (observable state, jobs, history, persistence, language change hook), `ParsedLink`, `LinkParser` (+ `firstURL`), `Tools`, `MediaProfile`, `QualityCap`, `DownloadSpeed`, `Platform`, `DownloadJob` (`failureKind`, `technicalDetail`, `localizedOutcome`) |
 | `Sources/Localization.swift` | `AppLanguage` / `ResolvedLanguage`, flat `L10n.Key` table (ar/en), `Localization` observable state (`appLanguage`), localized failure `FailureKind`, legacy error matching, count/date/theme/speed/quality helpers, `Date.stamp(_:)` |
 | `Sources/DropCardModel.swift` | Pure, testable drop-card state machine (`DropCardPhase`, `CardProfileChoice`, persistent-free capture → ready → downloading → finished/failed/cancelled, handoff) |
-| `Sources/DropCardWindow.swift` | `DropCardPanel` (`NSPanel`, non-activating), `DropCardPanelController` (Carbon `RegisterEventHotKey` ⌥⌘V, clipboard capture, panel placement/animation, 8 s auto-dismiss, handoff to Shelf), `DropCardView`, main-window bridge |
+| `Sources/DropCardWindow.swift` | `DropCardPanel` (`NSPanel`, non-activating), `DropCardPanelController` (Carbon `RegisterEventHotKey` ⌥⌘V, clipboard capture, panel placement/animation, 8 s auto-dismiss, handoff to TOA MAX), `DropCardView`, main-window bridge |
 | `Sources/ShelfView.swift` | Shelf main content: Now section (active cards, drop tiles), Recent three-column grid, `ShelfDrop` handler, footer, thumbnail/badge atoms |
 | `Sources/DownloadEngine.swift` | Metadata inspection (`Metadata`), browser cookie selection (`BrowserCookies`), process runner, `DownloadRunner` (yt-dlp video path + photo-post gallery path), progress parsing, failure-kind classification |
 | `Sources/XService.swift` | X post metadata from `api.fxtwitter.com` and variant selection from X's CDN |
@@ -28,7 +28,7 @@ TOA Max is a single SwiftUI/AppKit app compiled directly by `swiftc` — no Swif
 ## Data flow
 
 ```
-⌥⌘V / menu bar / drop on card        omnibox / drop on Shelf / palette
+⌥⌘V / menu bar / drop on card        omnibox / drop on TOA MAX / palette
         │                                        │
         ▼                                        ▼
 DropCardModel.capture                  AppModel.inspect
@@ -49,9 +49,9 @@ DownloadRunner.execute
 DownloadUpdate → AppModel.apply → DropCard sync / Shelf Now+Recent / inspector / history.json / Dock badge
 ```
 
-The drop card has its own `DropCardModel`; it never writes the Shelf's `urlText`, `info` or `selectedJobID`. Its only `AppModel` mutation is `enqueue(video:profile:quality:speed:)`; «…» hands the parsed `VideoInfo` to the Shelf (`model.info`, `inspectorVisible = true`).
+The drop card has its own `DropCardModel`; it never writes TOA MAX window's `urlText`, `info` or `selectedJobID`. Its only `AppModel` mutation is `enqueue(video:profile:quality:speed:)`; «…» hands the parsed `VideoInfo` to TOA MAX window (`model.info`, `inspectorVisible = true`).
 
-State lives in one `AppModel` (`@Observable`, `@MainActor`) shared by the Shelf, the Settings window, the menu-bar popover and the drop card. Settings in `UserDefaults`: `defaultProfile`, `defaultQuality`, `defaultSpeed`, `appLanguage` (owned by `Localization`), `appTheme`, `downloadFolderPath` (ignored if the folder no longer exists). History: `~/Library/Application Support/YouTubeMax/history.json` (latest 80 jobs, only paths/titles/metadata — signed image URLs are never persisted; the cover thumbnail URL is metadata and may expire).
+State lives in one `AppModel` (`@Observable`, `@MainActor`) shared by TOA MAX window, the Settings window, the menu-bar popover and the drop card. Settings in `UserDefaults`: `defaultProfile`, `defaultQuality`, `defaultSpeed`, `appLanguage` (owned by `Localization`), `appTheme`, `downloadFolderPath` (ignored if the folder no longer exists). History: `~/Library/Application Support/YouTubeMax/history.json` (latest 80 jobs, only paths/titles/metadata — signed image URLs are never persisted; the cover thumbnail URL is metadata and may expire).
 
 ## Link parsing
 
@@ -133,7 +133,7 @@ Design points:
 - `DropCardPanel` is a borderless `NSPanel` (`styleMask: [.borderless, .nonactivatingPanel]`, `level = .floating`, `canBecomeKey = true`, `canBecomeMain = false`, joins all Spaces) hosting `DropCardView`. It becomes key only to receive `Enter`/`Esc`, never activating the app.
 - `DropCardPanelController.shared` owns the single panel, the shared `DropCardModel` and the hot key: `RegisterEventHotKey(kVK_ANSI_V, cmdKey | optionKey, …)` on the application event target, so no Accessibility permission is needed. The clipboard is read only when the hot key, menu-bar button or drop fires.
 - Placement: 360 pt wide, 18 pt margin, top-right corner of the active screen in Arabic (RTL) and top-left in English (LTR); height fits the SwiftUI content (`preferredContentSize`). Show fades in (~0.15 s), hide fades out (0.12 s).
-- `DropCardModel` phases: `hidden → capturing → ready → downloading → finished | failed | cancelled`. A capture token drops stale metadata results. `sync(with:)` tracks the enqueued job; `handOff()` clears the card and returns the `VideoInfo` for the Shelf. A finished card auto-dismisses after 8 s unless hovered.
+- `DropCardModel` phases: `hidden → capturing → ready → downloading → finished | failed | cancelled`. A capture token drops stale metadata results. `sync(with:)` tracks the enqueued job; `handOff()` clears the card and returns the `VideoInfo` for TOA MAX window. A finished card auto-dismisses after 8 s unless hovered.
 - `CardProfileChoice`: `.best → Apple-MP4`, `.bestQuality → Max-MP4`, `.audioOnly → Audio-M4A`. The choice is per-capture and never writes `AppModel.profile`.
 
 ## Localization architecture

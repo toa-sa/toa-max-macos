@@ -2,7 +2,7 @@
 
 ## v2.0 — 2026-12-25
 
-**TOA Max 2.0 — the Drop Card, the Shelf and a bilingual Arabic/English interface**
+**TOA Max 2.0 — the Drop Card, the TOA MAX window and a bilingual Arabic/English interface**
 
 ### Added
 

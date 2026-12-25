@@ -325,11 +325,11 @@ enum L10n {
         .cardOpenFolder: (ar: "فتح المجلد", en: "Open folder"),
         .cardRetry: (ar: "إعادة المحاولة", en: "Retry"),
         .cardMore: (ar: "…", en: "…"),
-        .cardOpenShelf: (ar: "فتح الرف", en: "Open Shelf"),
+        .cardOpenShelf: (ar: "فتح TOA Max", en: "Open TOA Max"),
         .cardFailed: (ar: "تعذّر التنزيل", en: "Download failed"),
         .captureFromClipboard: (ar: "التقط من الحافظة ⌥⌘V", en: "Capture from clipboard ⌥⌘V"),
 
-        .shelfTitle: (ar: "الرف", en: "Shelf"),
+        .shelfTitle: (ar: "TOA MAX", en: "TOA MAX"),
         .shelfSearchPlaceholder: (ar: "ابحث أو الصق رابطًا…", en: "Search or paste a link…"),
         .shelfDownload: (ar: "تنزيل", en: "Download"),
         .shelfCheck: (ar: "تحقق", en: "Check"),

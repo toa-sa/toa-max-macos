@@ -2,7 +2,7 @@
 
 [العربية](features.ar.md) · English
 
-TOA Max downloads video from five platforms and keeps every step on your Mac. It is bilingual (Arabic and English), and its interface is built around two surfaces: the floating **Drop Card** and the main **Shelf** window. This page explains what each feature does and how to use it.
+TOA Max downloads video from five platforms and keeps every step on your Mac. It is bilingual (Arabic and English), and its interface is built around two surfaces: the floating **Drop Card** and the main **TOA MAX** window. This page explains what each feature does and how to use it.
 
 ## Platforms
 
@@ -77,16 +77,16 @@ The Drop Card is a floating, non-activating panel at the top corner of the activ
 **States**
 
 1. **Reading** — the TOA mark and «Reading the link…» while the link is parsed and metadata is fetched.
-2. **Ready** — thumbnail, platform badge, title, a line with author · duration, and three format chips: **Best** (`Apple-MP4`, default), **Top quality** (`Max-MP4`), **Audio only** (`Audio-M4A`). `Enter` or **Download** starts the job; «…» hands the capture to the Shelf inspector.
+2. **Ready** — thumbnail, platform badge, title, a line with author · duration, and three format chips: **Best** (`Apple-MP4`, default), **Top quality** (`Max-MP4`), **Audio only** (`Audio-M4A`). `Enter` or **Download** starts the job; «…» hands the capture to the TOA MAX inspector.
 3. **Downloading** — progress bar, percentage, speed / ETA (or «3 of 7» photos), and cancel.
-4. **Done** — Reveal and Play (Open folder for photo posts); the card hides after about 8 seconds unless the pointer is over it. There is no delete button on the card — deleting stays in the Shelf.
-5. **Failed / cancelled** — a localized reason (same source as the rest of the app), Retry, and «…» to open the Shelf.
+4. **Done** — Reveal and Play (Open folder for photo posts); the card hides after about 8 seconds unless the pointer is over it. There is no delete button on the card — deleting stays in TOA MAX.
+5. **Failed / cancelled** — a localized reason (same source as the rest of the app), Retry, and «…» to open TOA MAX.
 
-One card only. A new capture replaces the card's content while the previous job keeps running in the Shelf. The chips are a temporary override for that capture and never change the defaults saved in Settings. `Esc` closes the card.
+One card only. A new capture replaces the card's content while the previous job keeps running in TOA MAX. The chips are a temporary override for that capture and never change the defaults saved in Settings. `Esc` closes the card.
 
-## Shelf — the main window
+## TOA MAX — the main window
 
-One window («الرف» / “Shelf”) with a toolbar, content, a right inspector and a footer; the old sidebar, queue and library are gone.
+One window (TOA MAX) with a toolbar, content, a right inspector and a footer; the old sidebar, queue and library are gone.
 
 - **Toolbar omnibox** — «Search or paste a link…». Typing filters the Recent grid by title or author; pasting a link and pressing Enter inspects it. Beside it: Download / Check, the `⌘K` command palette and the inspector toggle.
 - **Now** — active jobs as large cards with thumbnail, platform badge, status, progress bar, speed/ETA or photo count and cancel. When nothing is active, two dashed tiles appear: «Drop a link here» and «`⌥⌘V` from anywhere». An inspecting spinner and localized inspect errors also live here.
@@ -105,7 +105,7 @@ Failures are stored as a language-neutral kind (`challenge`, `unavailable`, `uns
 
 ## Download flow
 
-1. Press `⌥⌘V`, paste into the Shelf omnibox, or drop a link on the window — the app recognises the platform and normalises the URL.
+1. Press `⌥⌘V`, paste into the TOA MAX omnibox, or drop a link on the window — the app recognises the platform and normalises the URL.
 2. The Drop Card or the inspector shows the title, author, thumbnail, duration, available heights and destination folder.
 3. Pick format, quality cap and speed in the inspector; press `⌘↩` or click start. (On the card, pick one of the three chips and press `Enter`.)
 4. `DownloadRunner` runs `yt-dlp` with `--newline --progress` and reads the progress template; the card and Now card show percent, size, speed and ETA.
