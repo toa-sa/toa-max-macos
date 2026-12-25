@@ -66,6 +66,9 @@ enum EngineError: LocalizedError {
     case badMetadata
     case notAVideo
     case failed(String)
+    /// A failed yt-dlp run: `message` is the Arabic sentence shown to the user,
+    /// `raw` is the untouched stderr kept for retry/fallback decisions.
+    case tool(message: String, raw: String)
 
     var errorDescription: String? {
         switch self {
@@ -73,7 +76,14 @@ enum EngineError: LocalizedError {
         case .badMetadata: "تعذّر قراءة بيانات الفيديو."
         case .notAVideo: "لم نجد مقطعًا في هذا الرابط."
         case .failed(let message): message
+        case .tool(let message, _): message
         }
+    }
+
+    /// The raw yt-dlp stderr, when this error came from a failed process.
+    var rawOutput: String? {
+        if case .tool(_, let raw) = self { return raw }
+        return nil
     }
 }
 
@@ -94,42 +104,68 @@ enum Metadata {
             )
         }
         if link.platform == .tiktok {
-            if link.isPhotoPost {
-                return try await tiktokAlbum(link: link)
-            }
-            let ytdlpResult: Result<VideoInfo, Error>
-            do {
-                ytdlpResult = .success(try await fetchWithYTDLP(link: link))
-            } catch {
-                ytdlpResult = .failure(error)
-            }
-            switch ytdlpResult {
-            case .success(let info):
-                if !info.heights.isEmpty { return info }
-                // yt-dlp reports a photo post as an audio-only item; the page
-                // payload is where the ordered images live.
-                do {
-                    return try await tiktokAlbum(link: link)
-                } catch let error as TikTokError {
-                    switch error {
-                    case .challenge, .unavailable: throw error
-                    case .noMedia: throw EngineError.notAVideo
-                    }
-                }
-            case .failure(let ytdlpError):
-                do {
-                    return try await tiktokAlbum(link: link)
-                } catch let error as TikTokError {
-                    switch error {
-                    case .challenge, .unavailable: throw error
-                    case .noMedia: throw ytdlpError
-                    }
-                } catch {
-                    throw ytdlpError
-                }
-            }
+            return try await fetchTikTok(
+                link: link,
+                album: { try await tiktokAlbum(link: link) },
+                ytdlp: { try await fetchWithYTDLP(link: link) }
+            )
         }
         return try await fetchWithYTDLP(link: link)
+    }
+
+    /// TikTok metadata decision tree, with the two lookups injected so the
+    /// fallback rules can be tested without the network or yt-dlp:
+    /// - `/photo/` links go straight to the page payload; if it has no images
+    ///   the post may actually be a video, so yt-dlp gets a turn.
+    /// - `/video/` links start with yt-dlp; an audio-only success (empty heights)
+    ///   or a "can't handle this as a video" failure tries the photo payload first.
+    static func fetchTikTok(
+        link: ParsedLink,
+        album: () async throws -> VideoInfo,
+        ytdlp: () async throws -> VideoInfo
+    ) async throws -> VideoInfo {
+        if link.isPhotoPost {
+            do {
+                return try await album()
+            } catch TikTokError.noMedia {
+                return try await ytdlp()
+            }
+        }
+        do {
+            let info = try await ytdlp()
+            if !info.heights.isEmpty { return info }
+            // yt-dlp reports a photo post as an audio-only item; the page
+            // payload is where the ordered images live.
+            do {
+                return try await album()
+            } catch TikTokError.noMedia {
+                // The page has no imagePost either: the yt-dlp info is still usable.
+                return info
+            }
+        } catch let error as EngineError where isTikTokAlbumFallback(error: error) {
+            do {
+                return try await album()
+            } catch TikTokError.noMedia {
+                throw error
+            }
+        }
+    }
+
+    /// Whether a yt-dlp failure means "this link may be a photo post after all".
+    /// Only unsupported URLs and format mismatches qualify; a private, missing or
+    /// challenge-locked video already has the right Arabic message and must not
+    /// wait on the page fetch.
+    static func isTikTokAlbumFallback(error: Error) -> Bool {
+        guard let raw = (error as? EngineError)?.rawOutput else { return false }
+        return isTikTokAlbumFallback(rawError: raw)
+    }
+
+    static func isTikTokAlbumFallback(rawError: String) -> Bool {
+        let lower = rawError.lowercased()
+        return DownloadRunner.isFormatMismatch(lower)
+            || lower.contains("unsupported url")
+            || lower.contains("no video formats")
+            || lower.contains("there are no formats")
     }
 
     /// TikTok photo post (including a `/video/` link that is actually a slideshow,
@@ -163,7 +199,10 @@ enum Metadata {
             timeout: 120
         )
         guard output.status == 0 else {
-            throw EngineError.failed(processMessage(output.stderr, platform: link.platform))
+            throw EngineError.tool(
+                message: processMessage(output.stderr, platform: link.platform),
+                raw: output.stderr
+            )
         }
         guard let data = output.stdout.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -439,7 +478,11 @@ final class DownloadRunner: @unchecked Sendable {
             }
 
             let message = result.error ?? "تعذّر التنزيل (رمز \(result.status))."
-            let retryable = attempt == 0 && DownloadRunner.isFormatMismatch(message)
+            let retryable = DownloadRunner.shouldRetryWithFallback(
+                attempt: attempt,
+                rawError: result.rawError,
+                mappedError: result.error
+            )
             if retryable {
                 attempt += 1
                 send(.preparing, 0, "تغيّرت صيغة الموقع، نعيد المحاولة بصيغة بديلة…")
@@ -585,9 +628,13 @@ final class DownloadRunner: @unchecked Sendable {
 
         let data: Data? = await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
             let task = URLSession.shared.dataTask(with: request) { data, response, error in
-                guard error == nil, let data, !data.isEmpty,
+                guard error == nil, let data,
                       let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode) else {
+                      Self.isValidImageResponse(
+                          status: http.statusCode,
+                          contentType: http.value(forHTTPHeaderField: "Content-Type"),
+                          byteCount: data.count
+                      ) else {
                     continuation.resume(returning: nil)
                     return
                 }
@@ -626,9 +673,26 @@ final class DownloadRunner: @unchecked Sendable {
             || lower.contains("requested format not available")
     }
 
+    /// The retry decision must look at yt-dlp's raw stderr: on TikTok the displayed
+    /// message is always mapped to Arabic, so the raw line is the only place
+    /// "Requested format is not available" survives.
+    static func shouldRetryWithFallback(attempt: Int, rawError: String?, mappedError: String?) -> Bool {
+        guard attempt == 0 else { return false }
+        return isFormatMismatch(rawError ?? mappedError ?? "")
+    }
+
+    /// Gallery images are written to disk verbatim, so a 2xx HTML/challenge body
+    /// must never be counted as a downloaded image.
+    static func isValidImageResponse(status: Int, contentType: String?, byteCount: Int) -> Bool {
+        (200..<300).contains(status)
+            && byteCount > 0
+            && (contentType?.lowercased().hasPrefix("image/") ?? false)
+    }
+
     private struct AttemptResult {
         let status: Int32
         let error: String?
+        let rawError: String?
         let path: String?
         let cancelled: Bool
     }
@@ -653,7 +717,7 @@ final class DownloadRunner: @unchecked Sendable {
             try handle.run()
         } catch {
             lock.lock(); process = nil; lock.unlock()
-            return AttemptResult(status: -1, error: error.localizedDescription, path: nil, cancelled: false)
+            return AttemptResult(status: -1, error: error.localizedDescription, rawError: nil, path: nil, cancelled: false)
         }
 
         let emitter = UpdateEmitter(send: emit, platform: platform)
@@ -688,7 +752,8 @@ final class DownloadRunner: @unchecked Sendable {
 
         let path = await emitter.finalPath
         let error = await emitter.lastError
-        return AttemptResult(status: status, error: error, path: path, cancelled: wasCancelled)
+        let rawError = await emitter.lastRawError
+        return AttemptResult(status: status, error: error, rawError: rawError, path: path, cancelled: wasCancelled)
     }
 
     private func baseArguments(for job: DownloadJob, folder: URL) -> [String] {
@@ -774,10 +839,13 @@ final class DownloadRunner: @unchecked Sendable {
     }
 }
 
-private actor UpdateEmitter {
+actor UpdateEmitter {
     private let send: @Sendable (DownloadJob.State, Double?, String?, String?) -> Void
     private let platform: Platform?
+    /// The Arabic sentence shown to the user for the last `ERROR:` line.
     private(set) var lastError: String?
+    /// The raw `ERROR:` line from yt-dlp, kept for retry/fallback decisions.
+    private(set) var lastRawError: String?
     private(set) var finalPath: String?
     private var lastPercent = -1.0
     private var lastStage = ""
@@ -817,6 +885,7 @@ private actor UpdateEmitter {
             return
         }
         if line.hasPrefix("ERROR:") {
+            lastRawError = line
             lastError = Metadata.processMessage(line, platform: platform)
         }
     }

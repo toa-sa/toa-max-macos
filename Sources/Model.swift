@@ -211,6 +211,46 @@ struct DownloadJob: Identifiable, Equatable, Sendable, Codable {
         default: false
         }
     }
+
+    var isFailed: Bool {
+        if case .failed = state { return true }
+        return false
+    }
+
+    /// Why a failed or cancelled job stopped; nil for every other state.
+    /// Gallery cancellations append the done/total count so partial albums show.
+    var outcomeDetail: String? {
+        switch state {
+        case .failed(let message):
+            return message
+        case .cancelled:
+            var text = detail.isEmpty ? "أُلغي التنزيل" : detail
+            if isGallery == true, let done = doneCount, let total = mediaCount, total > 0 {
+                text += " · \(done) من \(total) صورة"
+            }
+            return text
+        default:
+            return nil
+        }
+    }
+}
+
+/// Remembers the folder chosen in Settings (`downloadFolderPath` in
+/// `UserDefaults`). A saved folder that no longer exists is ignored.
+enum DownloadFolderStore {
+    static let defaultsKey = "downloadFolderPath"
+
+    static func load(defaults: UserDefaults = .standard) -> URL? {
+        guard let path = defaults.string(forKey: defaultsKey), !path.isEmpty else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    static func save(_ url: URL, defaults: UserDefaults = .standard) {
+        defaults.set(url.path, forKey: defaultsKey)
+    }
 }
 
 @Observable
@@ -247,7 +287,8 @@ final class AppModel {
     init() {
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
-        downloadFolder = movies.appendingPathComponent("YouTube Downloads", isDirectory: true)
+        downloadFolder = DownloadFolderStore.load()
+            ?? movies.appendingPathComponent("YouTube Downloads", isDirectory: true)
         let defaults = UserDefaults.standard
         if let raw = defaults.string(forKey: "defaultProfile"), let saved = MediaProfile(rawValue: raw) {
             profile = saved
@@ -448,7 +489,10 @@ final class AppModel {
         panel.allowsMultipleSelection = false
         panel.prompt = "اختيار"
         panel.directoryURL = downloadFolder
-        if panel.runModal() == .OK, let url = panel.url { downloadFolder = url }
+        if panel.runModal() == .OK, let url = panel.url {
+            downloadFolder = url
+            DownloadFolderStore.save(url)
+        }
     }
 
     // MARK: - History (only paths & titles, no network)

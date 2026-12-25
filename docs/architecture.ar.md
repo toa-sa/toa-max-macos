@@ -43,7 +43,7 @@ DownloadRunner.execute
 DownloadUpdate → AppModel.apply → queue row, inspector, history.json, Dock badge
 ```
 
-الحالة كلها في `AppModel` واحد (`@Observable` و`@MainActor`) تشترك فيه النافذة الرئيسية ونافذة الإعدادات ونافذة شريط القائمة. الإعدادات في `UserDefaults`: `defaultProfile` و`defaultQuality` و`defaultSpeed` و`sidebarVisible` و`appTheme`. والسجل في `~/Library/Application Support/YouTubeMax/history.json` (آخر 80 مهمة، وفيه المسارات والعناوين والبيانات فقط — بلا روابط CDN أبدًا).
+الحالة كلها في `AppModel` واحد (`@Observable` و`@MainActor`) تشترك فيه النافذة الرئيسية ونافذة الإعدادات ونافذة شريط القائمة. الإعدادات في `UserDefaults`: `defaultProfile` و`defaultQuality` و`defaultSpeed` و`sidebarVisible` و`appTheme` و`downloadFolderPath` (يُتجاهل إذا لم يعد المجلد موجودًا). والسجل في `~/Library/Application Support/YouTubeMax/history.json` (آخر 80 مهمة، وفيه المسارات والعناوين والبيانات فقط — روابط الصور الموقّعة لا تُحفظ أبدًا، أما رابط صورة الغلاف فهو بيانات وصفية وقد ينتهي).
 
 ## تحليل الروابط
 
@@ -74,7 +74,7 @@ DownloadUpdate → AppModel.apply → queue row, inspector, history.json, Dock b
    - توربو يضيف `--downloader aria2c` لـ DASH/HLS إذا وُجد `aria2c`
    - قالب الإخراج `%(title).160B [%(id)s] … [<profile>].%(ext)s`
 4. يقرأ أسطر `YTMAXPROGRESS|…` للنسبة والحجم والسرعة والوقت المتبقي، و`YTMAXFILE:` للمسار النهائي.
-5. عند أول فشل في اختيار الصيغة، يعيد المحاولة مرة واحدة بـ `fallbackFormat(for:)`؛ وبخلاف ذلك يعرض جملة عربية واحدة (لتيك توك تصنيف مخصص داخل `Metadata.processMessage`، ولا تظهر مخرجات stderr الخام أبدًا).
+5. عند أول فشل في اختيار الصيغة، يعيد المحاولة مرة واحدة بـ `fallbackFormat(for:)`؛ وبخلاف ذلك يعرض جملة عربية واحدة (لتيك توك تصنيف مخصص داخل `Metadata.processMessage`، ولا تظهر مخرجات stderr الخام أبدًا). قرار إعادة المحاولة يقرأ مخرجات stderr الخام لـ yt-dlp، فلا تحجب الجملة العربية المترجَمة خطأ عدم توفّر الصيغة.
 
 مسار X ما يلمس الكوكيز وما يحتاج Full Disk Access. وإنستقرام هو المنصة الوحيدة اللي تستلم كوكيز المتصفح، وفقط مدة تشغيل عملية التنزيل.
 
@@ -108,7 +108,7 @@ GET https://www.tiktok.com/@user/video/<id>   (Safari UA, en)
 نقاط التصميم:
 
 - **مهمة واحدة = وجهة واحدة.** منشور الصور مهمة `DownloadJob` واحدة فيها `imageCount`، و`outputPath` هو مجلد الصور لا صورة واحدة. والنجاح يتطلب وجود كل الصور على القرص (`galleryComplete`)، لا رمز خروج العملية.
-- **بلا روابط CDN محفوظة.** روابط الصور الموقّعة تنتهي (خلال 48 ساعة تقريبًا)، لذلك يُعاد جلب المنشور عند بداية كل تنزيل، ولا يُحفظ في السجل إلا مسار المجلد.
+- **بلا روابط صور محفوظة.** روابط الصور الموقّعة تنتهي (خلال 48 ساعة تقريبًا)، لذلك يُعاد جلب المنشور عند بداية كل تنزيل، ولا يُحفظ في السجل إلا مسار المجلد. أما رابط صورة الغلاف فيُحفظ كبيانات وصفية عادية وقد ينتهي.
 - **مجلد مؤقت خاص.** احتياطي `yt-dlp` يشتغل بمجلد عمل مؤقت لكل استدعاء (لأن التطبيق إذا فُتح من Finder يكون مجلد عمله `/`، وحينها يفشل `--write-pages`).
 - **نموذج متوافق مع الإصدارات السابقة.** `VideoInfo.imageCount` و`DownloadJob.isGallery` و`mediaCount` و`doneCount` كلها اختيارية عشان ملفات `history.json` القديمة تبقى تُقرأ.
 - **بلا اعتمادية جديدة.** المحلّل حوالي 150 سطر Swift فوق `JSONSerialization`، ولا يُستخدم `gallery-dl`.

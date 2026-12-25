@@ -33,7 +33,7 @@ TikTok photo posts are one job with one destination:
 
 Details that matter in daily use:
 
-- **Signed URLs expire** (roughly 48 hours). Only the folder path is stored in history; the post is resolved again at download start, so an old queue entry still works.
+- **Signed URLs expire** (roughly 48 hours). Only the folder path is stored in history (the cover thumbnail URL is ordinary metadata and may expire); the post is resolved again at download start, so an old queue entry still works.
 - **Count-based progress**: the row and inspector show `تم تنزيل 12 من 35 صورة` and the progress bar advances per image. The job succeeds only when every image is on disk; otherwise it fails with `نُزّلت 12 من 35 صورة`.
 - **Format, quality and speed are hidden** for photo posts — images are saved at their original quality, numbered in order. The speed setting does not apply to the image loop.
 - **Cancel** stops the remaining images; images already written stay in the folder.

@@ -253,7 +253,28 @@ struct InspectorView: View {
             if let finished = job.finishedAt {
                 summaryRow("التاريخ", finished.toaStamp)
             }
+            if let reason = job.outcomeDetail {
+                reasonRow(job, reason)
+            }
         }
+    }
+
+    /// Failure/cancel reason block; wraps so the full Arabic sentence is readable.
+    private func reasonRow(_ job: DownloadJob, _ reason: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("السبب")
+                .font(TOAFont.font(10))
+                .foregroundStyle(ToaCharcoal.textSecondary)
+            Text(reason)
+                .font(TOAFont.font(10, .medium))
+                .foregroundStyle(job.isFailed ? ToaCharcoal.error : ToaCharcoal.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(ToaCharcoal.background.opacity(0.55), in: .rect(cornerRadius: 6))
     }
 
     private func summaryRow(_ name: String, _ value: String) -> some View {

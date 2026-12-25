@@ -103,13 +103,32 @@ if let video = TikTokService.parseRehydration(tiktokVideoFixture) {
 expect("tt challenge page nil", TikTokService.parseRehydration("<html><body>verify to continue</body></html>") == nil)
 expect("tt invalid json nil", TikTokService.parseRehydration("<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" type=\"application/json\">{not json</script>") == nil)
 
+// Tolerant script-tag matching: reordered / extra attributes and decoy mentions.
+let reorderedScriptFixture = tiktokPhotoFixture.replacingOccurrences(
+    of: "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" type=\"application/json\">",
+    with: "<script type=\"application/json\" data-csp-nonce=\"abc\" id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\">"
+)
+let reorderedPost = TikTokService.parseRehydration(reorderedScriptFixture)
+expect("tt reordered script attributes parse", reorderedPost?.images.count == 3)
+expect("tt reordered script title", reorderedPost?.title == "#italy #dolomites")
+
+let decoyFixture = "<script>var s = 'id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"';</script>\n"
+    + reorderedScriptFixture
+let decoyPost = TikTokService.parseRehydration(decoyFixture)
+expect("tt decoy mention before real tag parses", decoyPost?.images.count == 3)
+
+let closedScriptFixture = "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\">not json</script>\n"
+    + reorderedScriptFixture
+let afterBadScript = TikTokService.parseRehydration(closedScriptFixture)
+expect("tt bad script before real tag parses", afterBadScript?.images.count == 3)
+
 let hostileTitle = "a/b:c {x} 100% ..\nline2"
 let albumFolder = TikTokService.albumFolderName(title: hostileTitle, id: "7684712891978665249")
 expect("tt folder no slash", !albumFolder.contains("/"))
 expect("tt folder no colon", !albumFolder.contains(":"))
 expect("tt folder no braces", !albumFolder.contains("{") && !albumFolder.contains("}"))
 expect("tt folder no newline", !albumFolder.contains("\n"))
-expect("tt folder escapes percent", albumFolder.contains("%%"))
+expect("tt folder keeps single percent", albumFolder.contains("100%") && !albumFolder.contains("%%"))
 expect("tt folder suffix", albumFolder.hasSuffix(" [7684712891978665249] [TikTok]"))
 let longFolder = TikTokService.albumFolderName(title: String(repeating: "x", count: 300), id: "7684712891978665249")
 expect("tt folder base capped", longFolder.count <= 140)
@@ -225,5 +244,285 @@ expect("ig error mapping untouched",
        Metadata.processMessage("ERROR: login required", platform: .instagram).contains("إنستقرام"))
 expect("generic error fallback untouched",
        Metadata.processMessage("ERROR: something broke") == "something broke")
+
+// MARK: - Final fix wave: raw error, retry and fallback decisions
+
+let rawFormatLine = "ERROR: [TikTok] 7722780826282298644: Requested format is not available. Use --list-formats for a list of available formats"
+expect("tt mapped arabic is not a format mismatch", !DownloadRunner.isFormatMismatch(ttGeneric))
+expect("tt raw format mismatch is detected", DownloadRunner.isFormatMismatch(rawFormatLine))
+expect("tt raw no formats is detected", DownloadRunner.isFormatMismatch("ERROR: no video formats found"))
+expect("tt raw requested format not available", DownloadRunner.isFormatMismatch("ERROR: Requested format not available"))
+
+let emitter = UpdateEmitter(send: { _, _, _, _ in }, platform: .tiktok)
+await emitter.handle(line: rawFormatLine)
+let mappedAfterRaw = await emitter.lastError
+let rawCarried = await emitter.lastRawError
+expect("tt emitter maps error to arabic", mappedAfterRaw == ttGeneric)
+expect("tt emitter carries raw error alongside mapped", rawCarried == rawFormatLine)
+expect("tt retry uses raw error when mapped is arabic",
+       DownloadRunner.shouldRetryWithFallback(attempt: 0, rawError: rawCarried, mappedError: mappedAfterRaw))
+expect("tt retry ignores mapped arabic when raw is missing",
+       !DownloadRunner.shouldRetryWithFallback(attempt: 0, rawError: nil, mappedError: ttGeneric))
+expect("tt retry only once",
+       !DownloadRunner.shouldRetryWithFallback(attempt: 1, rawError: rawCarried, mappedError: mappedAfterRaw))
+expect("retry on plain english error still works",
+       DownloadRunner.shouldRetryWithFallback(attempt: 0, rawError: nil, mappedError: "ERROR: Requested format is not available"))
+
+let privateToolError = EngineError.tool(message: ttUnavailable, raw: "ERROR: [TikTok] 7722780826282298644: Video not found")
+expect("engine tool error shows mapped message", (privateToolError as LocalizedError).errorDescription == ttUnavailable)
+expect("engine tool error carries raw stderr", privateToolError.rawOutput == "ERROR: [TikTok] 7722780826282298644: Video not found")
+expect("engine failed error has no raw output", EngineError.failed("x").rawOutput == nil)
+
+expect("tt album fallback on unsupported url",
+       Metadata.isTikTokAlbumFallback(rawError: "ERROR: Unsupported URL: https://www.tiktok.com/@u/photo/123"))
+expect("tt album fallback on format mismatch",
+       Metadata.isTikTokAlbumFallback(rawError: "ERROR: Requested format is not available"))
+expect("tt album fallback on no video formats",
+       Metadata.isTikTokAlbumFallback(rawError: "ERROR: no video formats found"))
+expect("tt album fallback skips private video",
+       !Metadata.isTikTokAlbumFallback(rawError: "ERROR: [TikTok] This video is private"))
+expect("tt album fallback skips challenge",
+       !Metadata.isTikTokAlbumFallback(rawError: "ERROR: [TikTok] Captcha challenge"))
+expect("tt album fallback via tool error",
+       Metadata.isTikTokAlbumFallback(error: EngineError.tool(message: ttUnsupported, raw: "ERROR: Unsupported URL: x"))
+        && !Metadata.isTikTokAlbumFallback(error: privateToolError))
+expect("tt album fallback ignores non-tool errors",
+       !Metadata.isTikTokAlbumFallback(error: EngineError.failed("ERROR: Unsupported URL: x")))
+
+// MARK: - Final fix wave: metadata decision tree (injected album/yt-dlp)
+
+final class CallCounter: @unchecked Sendable {
+    var album = 0
+    var ytdlp = 0
+}
+
+func fetchOutcome(_ body: () async throws -> VideoInfo) async -> Result<VideoInfo, Error> {
+    do { return .success(try await body()) } catch { return .failure(error) }
+}
+
+func failureMessage(_ result: Result<VideoInfo, Error>) -> String? {
+    if case .failure(let error) = result {
+        return (error as? LocalizedError)?.errorDescription
+    }
+    return nil
+}
+
+let ttVideoInfo = VideoInfo(
+    id: "7722780826282298644",
+    title: "clip",
+    channel: "u",
+    duration: 15,
+    thumbnail: nil,
+    viewCount: 12,
+    heights: [1080, 720],
+    pageURL: nil,
+    platform: .tiktok
+)
+let ttAudioOnlyInfo = VideoInfo(
+    id: "7722780826282298644",
+    title: "clip",
+    channel: "u",
+    duration: 15,
+    thumbnail: nil,
+    viewCount: 12,
+    heights: [],
+    pageURL: nil,
+    platform: .tiktok
+)
+let ttAlbumInfo = VideoInfo(
+    id: "7684712891978665249",
+    title: "album",
+    channel: "u",
+    duration: 0,
+    thumbnail: nil,
+    viewCount: 5,
+    heights: [],
+    pageURL: nil,
+    platform: .tiktok,
+    imageCount: 3
+)
+let ttVideoLink = try! LinkParser.parse("https://www.tiktok.com/@u/video/7722780826282298644")
+let ttPhotoLink = try! LinkParser.parse("https://www.tiktok.com/@u/photo/7684712891978665249")
+
+var counter = CallCounter()
+let rVideo = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttVideoLink, album: {
+        counter.album += 1
+        return ttAlbumInfo
+    }, ytdlp: {
+        counter.ytdlp += 1
+        return ttVideoInfo
+    })
+}
+expect("meta video info preferred when heights exist", (try? rVideo.get()) == ttVideoInfo && counter.album == 0 && counter.ytdlp == 1)
+
+counter = CallCounter()
+let rAudioOnly = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttVideoLink, album: {
+        counter.album += 1
+        return ttAlbumInfo
+    }, ytdlp: {
+        counter.ytdlp += 1
+        return ttAudioOnlyInfo
+    })
+}
+expect("meta audio-only success tries album", (try? rAudioOnly.get()) == ttAlbumInfo && counter.album == 1 && counter.ytdlp == 1)
+
+let rNoImages = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttVideoLink, album: {
+        throw TikTokError.noMedia
+    }, ytdlp: {
+        return ttAudioOnlyInfo
+    })
+}
+expect("meta audio-only success with no album keeps yt-dlp info", (try? rNoImages.get()) == ttAudioOnlyInfo)
+
+let rChallengeOnSuccess = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttVideoLink, album: {
+        throw TikTokError.challenge
+    }, ytdlp: {
+        return ttAudioOnlyInfo
+    })
+}
+expect("meta audio-only success with challenge throws challenge", failureMessage(rChallengeOnSuccess) == ttChallenge)
+
+counter = CallCounter()
+let rPrivate = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttVideoLink, album: {
+        counter.album += 1
+        return ttAlbumInfo
+    }, ytdlp: {
+        counter.ytdlp += 1
+        throw privateToolError
+    })
+}
+expect("meta private video skips album and keeps mapped message",
+       counter.album == 0 && failureMessage(rPrivate) == ttUnavailable)
+
+counter = CallCounter()
+let rUnsupported = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttVideoLink, album: {
+        counter.album += 1
+        return ttAlbumInfo
+    }, ytdlp: {
+        counter.ytdlp += 1
+        throw EngineError.tool(message: ttUnsupported, raw: "ERROR: Unsupported URL: https://www.tiktok.com/@u/photo/123")
+    })
+}
+expect("meta unsupported url falls back to album", (try? rUnsupported.get()) == ttAlbumInfo && counter.album == 1)
+
+counter = CallCounter()
+let rFormatFallback = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttVideoLink, album: {
+        counter.album += 1
+        throw TikTokError.noMedia
+    }, ytdlp: {
+        counter.ytdlp += 1
+        throw EngineError.tool(message: ttGeneric, raw: "ERROR: Requested format is not available")
+    })
+}
+expect("meta format mismatch tries album then rethrows yt-dlp message",
+       counter.album == 1 && failureMessage(rFormatFallback) == ttGeneric)
+
+counter = CallCounter()
+let rPhotoIsVideo = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttPhotoLink, album: {
+        counter.album += 1
+        throw TikTokError.noMedia
+    }, ytdlp: {
+        counter.ytdlp += 1
+        return ttVideoInfo
+    })
+}
+expect("meta /photo/ link that is a video falls through to yt-dlp",
+       (try? rPhotoIsVideo.get()) == ttVideoInfo && counter.album == 1 && counter.ytdlp == 1)
+
+counter = CallCounter()
+let rPhotoAlbum = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttPhotoLink, album: {
+        counter.album += 1
+        return ttAlbumInfo
+    }, ytdlp: {
+        counter.ytdlp += 1
+        return ttVideoInfo
+    })
+}
+expect("meta /photo/ album link never calls yt-dlp", (try? rPhotoAlbum.get()) == ttAlbumInfo && counter.ytdlp == 0)
+
+counter = CallCounter()
+let rPhotoChallenge = await fetchOutcome {
+    try await Metadata.fetchTikTok(link: ttPhotoLink, album: {
+        counter.album += 1
+        throw TikTokError.challenge
+    }, ytdlp: {
+        counter.ytdlp += 1
+        return ttVideoInfo
+    })
+}
+expect("meta /photo/ challenge propagates without yt-dlp",
+       failureMessage(rPhotoChallenge) == ttChallenge && counter.ytdlp == 0)
+
+// MARK: - Final fix wave: gallery image validation
+
+expect("image response accepts jpeg", DownloadRunner.isValidImageResponse(status: 200, contentType: "image/jpeg", byteCount: 120))
+expect("image response accepts webp with params", DownloadRunner.isValidImageResponse(status: 200, contentType: "IMAGE/WEBP; charset=binary", byteCount: 120))
+expect("image response rejects html", !DownloadRunner.isValidImageResponse(status: 200, contentType: "text/html", byteCount: 120))
+expect("image response rejects missing content type", !DownloadRunner.isValidImageResponse(status: 200, contentType: nil, byteCount: 120))
+expect("image response rejects empty body", !DownloadRunner.isValidImageResponse(status: 200, contentType: "image/jpeg", byteCount: 0))
+expect("image response rejects non-2xx", !DownloadRunner.isValidImageResponse(status: 404, contentType: "image/jpeg", byteCount: 120))
+
+// MARK: - Final fix wave: failure reasons and download folder persistence
+
+let failedGalleryJob = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed("نُزّلت 12 من 35 صورة"),
+    detail: "نُزّلت 12 من 35 صورة",
+    finishedAt: Date(),
+    doneCount: 12
+)
+expect("failed gallery job exposes reason", failedGalleryJob.outcomeDetail == "نُزّلت 12 من 35 صورة")
+expect("failed job flagged", failedGalleryJob.isFailed)
+
+let cancelledGalleryJob = DownloadJob(
+    video: photoVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .cancelled,
+    detail: "أُلغي التنزيل",
+    finishedAt: Date(),
+    doneCount: 4
+)
+expect("cancelled gallery row shows done of total",
+       cancelledGalleryJob.outcomeDetail == "أُلغي التنزيل · 4 من 7 صورة")
+
+let failedVideoJob = DownloadJob(
+    video: plainVideo,
+    profile: .originalMKV,
+    quality: .maximum,
+    speed: .fast,
+    state: .failed(ttChallenge),
+    detail: "لم يكتمل",
+    finishedAt: Date()
+)
+expect("failed video job exposes mapped reason", failedVideoJob.outcomeDetail == ttChallenge)
+expect("finished job has no outcome detail", galleryJob.outcomeDetail == nil)
+
+let folderSuiteName = "toamax-tests-folder-\(UUID().uuidString)"
+let folderDefaults = UserDefaults(suiteName: folderSuiteName)!
+let folderURL = FileManager.default.temporaryDirectory
+    .appendingPathComponent("toamax-folder-\(UUID().uuidString)", isDirectory: true)
+try! FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+DownloadFolderStore.save(folderURL, defaults: folderDefaults)
+expect("download folder round trip", DownloadFolderStore.load(defaults: folderDefaults)?.path == folderURL.path)
+DownloadFolderStore.save(FileManager.default.temporaryDirectory.appendingPathComponent("toamax-file-\(UUID().uuidString)"), defaults: folderDefaults)
+try! Data("x".utf8).write(to: URL(fileURLWithPath: folderDefaults.string(forKey: DownloadFolderStore.defaultsKey)!))
+expect("download folder must be a directory", DownloadFolderStore.load(defaults: folderDefaults) == nil)
+try? FileManager.default.removeItem(at: folderURL)
+folderDefaults.removePersistentDomain(forName: folderSuiteName)
+expect("missing download folder ignored", DownloadFolderStore.load(defaults: folderDefaults) == nil)
 
 print("\(passed) passed")

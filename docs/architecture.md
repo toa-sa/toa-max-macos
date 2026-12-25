@@ -43,7 +43,7 @@ DownloadRunner.execute
 DownloadUpdate → AppModel.apply → queue row, inspector, history.json, Dock badge
 ```
 
-State lives in one `AppModel` (`@Observable`, `@MainActor`) shared by the main window, the Settings window and the menu-bar popover. Settings in `UserDefaults`: `defaultProfile`, `defaultQuality`, `defaultSpeed`, `sidebarVisible`, `appTheme`. History: `~/Library/Application Support/YouTubeMax/history.json` (latest 80 jobs, only paths/titles/metadata — never CDN URLs).
+State lives in one `AppModel` (`@Observable`, `@MainActor`) shared by the main window, the Settings window and the menu-bar popover. Settings in `UserDefaults`: `defaultProfile`, `defaultQuality`, `defaultSpeed`, `sidebarVisible`, `appTheme`, `downloadFolderPath` (ignored if the folder no longer exists). History: `~/Library/Application Support/YouTubeMax/history.json` (latest 80 jobs, only paths/titles/metadata — signed image URLs are never persisted; the cover thumbnail URL is metadata and may expire).
 
 ## Link parsing
 
@@ -74,7 +74,7 @@ State lives in one `AppModel` (`@Observable`, `@MainActor`) shared by the main w
    - turbo adds `--downloader aria2c` for DASH/HLS when `aria2c` exists
    - output template `%(title).160B [%(id)s] … [<profile>].%(ext)s`
 4. Parses `YTMAXPROGRESS|…` lines for percent, size, speed and ETA, and `YTMAXFILE:` for the final path.
-5. On the first format-selection failure, retries once with `fallbackFormat(for:)`; reports one Arabic sentence otherwise (TikTok has a dedicated mapping in `Metadata.processMessage`, never raw stderr).
+5. On the first format-selection failure, retries once with `fallbackFormat(for:)`; reports one Arabic sentence otherwise (TikTok has a dedicated mapping in `Metadata.processMessage`, never raw stderr). The retry decision reads yt-dlp's raw stderr, so a mapped Arabic message never hides a format mismatch.
 
 The `X` path never touches cookies and needs no Full Disk Access. Instagram is the only platform that receives browser cookies, and only for the duration of the download process.
 
@@ -108,11 +108,11 @@ GET https://www.tiktok.com/@user/video/<id>   (Safari UA, en)
 Design points:
 
 - **One job = one destination.** A photo post is a single `DownloadJob` with `imageCount` set; its `outputPath` is the album folder, not an image. Success requires every image on disk (`galleryComplete`), not a process exit code.
-- **No stored CDN URLs.** Signed image URLs expire (~48 h), so the post is resolved again at the start of every download and only the folder path is persisted in history.
+- **No stored image URLs.** Signed image URLs expire (~48 h), so the post is resolved again at the start of every download and only the folder path is persisted in history. The cover thumbnail URL is stored as ordinary metadata and may expire.
 - **Own temp directory.** The `yt-dlp` fallback runs with its working directory set to a per-call temp directory (a Finder-launched app starts with `/` as CWD, where `--write-pages` would fail).
 - **Back-compatible model.** `VideoInfo.imageCount`, `DownloadJob.isGallery`, `mediaCount`, `doneCount` are optional so existing `history.json` files still decode.
 - **No new dependency.** The parser is ~150 lines of Swift over `JSONSerialization`; `gallery-dl` is not used.
-- **Failure classification.** `Metadata.processMessage(_:platform:)` maps TikTok stderr to one of four Arabic messages: verification challenge, unavailable/private, unsupported link, or a generic retry line. Path/tool/SSL errors fall through to the generic line.
+- **Failure classification.** `Metadata.processMessage(_:platform:)` maps TikTok stderr to one of four Arabic messages: verification challenge, unavailable/private, unsupported link, or a generic retry line. Path/tool/SSL errors fall through to the generic line. The raw stderr line is kept alongside the mapped sentence (`EngineError.tool`, `UpdateEmitter.lastRawError`) for retry and album-fallback decisions.
 
 ## UI behaviour tied to galleries
 

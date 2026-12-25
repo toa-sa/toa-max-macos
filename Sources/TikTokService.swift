@@ -35,17 +35,33 @@ enum TikTokError: LocalizedError {
 enum TikTokService {
     private static let safariUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15"
-    private static let scriptOpen =
-        "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\" type=\"application/json\">"
+    private static let rehydrationID = "id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\""
     private static let scriptClose = "</script>"
 
     // MARK: - Pure parsing
 
+    /// Finds the rehydration `<script>` tag and parses its JSON body. Only the
+    /// `id` attribute is required inside a `<script …>` opening tag: attribute
+    /// order and extra attributes (nonce, type, data-…) are tolerated. Every
+    /// occurrence of the id is tried, so a stray mention in inline JavaScript
+    /// does not hide the real tag.
     static func parseRehydration(_ html: String) -> TikTokPost? {
-        guard let open = html.range(of: scriptOpen) else { return nil }
-        let remainder = html[open.upperBound...]
-        guard let close = remainder.range(of: scriptClose) else { return nil }
-        let jsonText = String(remainder[..<close.lowerBound])
+        var searchStart = html.startIndex
+        while let marker = html.range(of: rehydrationID, range: searchStart..<html.endIndex) {
+            searchStart = marker.upperBound
+            // The `<script` opening tag must still be open where the id appears.
+            guard let open = html[..<marker.lowerBound].range(of: "<script", options: .backwards),
+                  !html[open.upperBound..<marker.lowerBound].contains(">") else { continue }
+            guard let tagEnd = html[marker.upperBound...].firstIndex(of: ">") else { continue }
+            let bodyStart = html.index(after: tagEnd)
+            guard let close = html[bodyStart...].range(of: scriptClose) else { continue }
+            let jsonText = String(html[bodyStart..<close.lowerBound])
+            if let post = parseRehydration(jsonText: jsonText) { return post }
+        }
+        return nil
+    }
+
+    private static func parseRehydration(jsonText: String) -> TikTokPost? {
         guard let data = jsonText.data(using: .utf8),
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let scope = root["__DEFAULT_SCOPE__"] as? [String: Any],
@@ -205,7 +221,7 @@ enum TikTokService {
             if FileManager.default.fileExists(atPath: preferred.path) {
                 return [preferred] + dumps.filter { $0 != preferred }
             }
-            // yt-dlp names page dumps `<id>_<url>.dump`; prefer the one matching the post.
+            // yt-dlp names page dumps `<id>_<md5>_<url>.dump`; prefer the one matching the post.
             return dumps.sorted { a, b in
                 let aMatch = a.lastPathComponent.hasPrefix(id)
                 let bMatch = b.lastPathComponent.hasPrefix(id)
@@ -239,8 +255,9 @@ enum TikTokService {
         return String(format: "%02d.%@", max(1, index), suffix)
     }
 
-    /// Mirrors `XService.outputName`: safe for filesystem names and yt-dlp
-    /// output templates (no `/ : { }`, `%` doubled, base capped at 100 chars).
+    /// Mirrors `XService.outputName` but for filesystem names only (the album
+    /// folder never goes through a yt-dlp template): no `/ : { }`, no newlines,
+    /// `%` kept as-is, base capped at 100 chars.
     private static func sanitizeTitle(_ title: String) -> String {
         var base = title
             .components(separatedBy: .newlines)
@@ -253,7 +270,6 @@ enum TikTokService {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if base.isEmpty { base = "TikTok" }
         if base.count > 100 { base = String(base.prefix(100)) }
-        base = base.replacingOccurrences(of: "%", with: "%%")
         return base
     }
 

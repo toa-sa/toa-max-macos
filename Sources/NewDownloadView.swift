@@ -258,17 +258,19 @@ struct QueueRow: View {
                     ProgressView(value: job.progress)
                         .tint(ToaColor.brandGold)
                         .controlSize(.small)
+                } else if let reason = job.outcomeDetail {
+                    Text(reason)
+                        .font(TOAFont.font(9.5))
+                        .foregroundStyle(job.isFailed ? ToaCharcoal.error : ToaCharcoal.textSecondary)
+                        .lineLimit(2)
+                        .help(reason)
                 }
             }
 
             Spacer(minLength: 8)
 
-            Text(job.profile.name)
-                .font(.system(size: 9.5))
-                .foregroundStyle(.secondary)
-                .frame(width: 76, alignment: .leading)
-
             if job.isGallery == true {
+                // Galleries have no format or quality: one chip spans both cells.
                 Text("صور ×\(job.mediaCount ?? job.video.imageCount ?? job.doneCount ?? 0)")
                     .font(TOAFont.font(8.5, .semibold))
                     .foregroundStyle(ToaColor.brandGoldInk)
@@ -277,8 +279,13 @@ struct QueueRow: View {
                     .padding(.horizontal, 4)
                     .frame(height: 16)
                     .background(ToaColor.brandGold.opacity(0.14), in: .capsule)
-                    .frame(width: 42, alignment: .leading)
+                    .frame(width: 128, alignment: .leading)
             } else {
+                Text(job.profile.name)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 76, alignment: .leading)
+
                 Text(job.quality == .maximum ? "الأقصى" : "\(job.quality.rawValue)p")
                     .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)

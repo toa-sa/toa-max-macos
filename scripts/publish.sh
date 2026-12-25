@@ -106,7 +106,7 @@ fi
 # 3. Safety scan: no local paths, no token patterns, no internal docs.
 #    The pattern is assembled from pieces so this script never matches itself.
 UNDER="_"
-SCAN="${SLASH}Users${SLASH}|${SLASH}private${SLASH}var|ghp${UNDER}|github_pat${UNDER}|sk-[A-Za-z0-9]{20,}|docs${SLASH}reviews|docs${SLASH}superpowers"
+SCAN="${SLASH}Users${SLASH}|${SLASH}private${SLASH}var|ghp${UNDER}|github_pat${UNDER}|sk-[A-Za-z0-9_-]{20,}|docs${SLASH}reviews|docs${SLASH}superpowers"
 SCAN_STATUS=0
 SCAN_HITS="$(git -C "$CLONE" grep --cached -nE "$SCAN" -- . 2>&1)" || SCAN_STATUS=$?
 if [ "$SCAN_STATUS" -gt 1 ]; then
@@ -120,6 +120,18 @@ if [ -n "$SCAN_HITS" ]; then
   exit 1
 fi
 echo "✓ Safety scan passed (no local paths, tokens or internal docs)."
+
+# Best-effort second opinion from gitleaks when it is installed.
+if command -v gitleaks >/dev/null 2>&1; then
+  if gitleaks dir "$STAGE" --no-banner --redact --exit-code 1 --log-level error; then
+    echo "✓ gitleaks found no secrets."
+  else
+    echo "✗ gitleaks found potential secrets in the public tree (see above)." >&2
+    exit 1
+  fi
+else
+  echo "→ gitleaks not installed — skipped (regex scan only)."
+fi
 
 # 4. Report what is copied and what is removed from the public tree.
 echo "→ Allow-listed paths in the public tree:"
